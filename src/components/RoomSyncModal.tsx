@@ -6,6 +6,7 @@ import { QrCodeSvg } from './QrCodeSvg';
 import {
   buildRoomInviteUrl,
   generateDmPin,
+  getLocalDeviceId,
   isValidFirebaseDbUrl,
   loadLastRoomSession,
   normalizeDmPin,
@@ -21,14 +22,18 @@ export const RoomSyncModal: React.FC = () => {
     roomCode,
     roomRole,
     roomDmPin,
+    roomMemberName,
+    roomMembers,
     roomStatus,
     roomError,
     roomHeroIds,
     pendingJoinCode,
+    setRoomMemberName,
     createRoom,
     joinRoom,
     elevateToDm,
     leaveRoom,
+    refreshRoom,
     pushHeroToRoom,
     characters,
     openCharacterSheet,
@@ -37,6 +42,7 @@ export const RoomSyncModal: React.FC = () => {
 
   const [tab, setTab] = useState<'join' | 'host'>('host');
   const [codeInput, setCodeInput] = useState('');
+  const [nameDraft, setNameDraft] = useState(roomMemberName);
   const [hostPinInput, setHostPinInput] = useState(() => generateDmPin());
   const [joinAsDm, setJoinAsDm] = useState(false);
   const [joinPinInput, setJoinPinInput] = useState('');
@@ -46,6 +52,12 @@ export const RoomSyncModal: React.FC = () => {
   const [dbConfigOpen, setDbConfigOpen] = useState(!isValidFirebaseDbUrl(roomDbUrl));
   const [copiedKey, setCopiedKey] = useState<'link' | 'code' | 'pin' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const localDeviceId = useMemo(() => getLocalDeviceId(), []);
+
+  useEffect(() => {
+    setNameDraft(roomMemberName);
+  }, [roomMemberName]);
 
   const lastSession = useMemo(() => loadLastRoomSession(), [roomModalOpen, roomCode]);
 
@@ -88,6 +100,9 @@ export const RoomSyncModal: React.FC = () => {
   };
 
   const handleCreateRoom = async () => {
+    if (nameDraft.trim() !== roomMemberName) {
+      setRoomMemberName(nameDraft);
+    }
     setBusy(true);
     try {
       await createRoom(hostPinInput);
@@ -98,11 +113,23 @@ export const RoomSyncModal: React.FC = () => {
 
   const handleJoinRoom = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (nameDraft.trim() !== roomMemberName) {
+      setRoomMemberName(nameDraft);
+    }
     setBusy(true);
     try {
       await joinRoom(codeInput, joinAsDm ? 'dm' : 'player', joinAsDm ? joinPinInput : undefined);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshRoom();
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -170,7 +197,16 @@ export const RoomSyncModal: React.FC = () => {
               </span>
             )}
           </div>
-          {!roomCode && (
+          {roomCode ? (
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={handleRefresh}
+              className="text-[11px] font-semibold text-[var(--accent-bronze)] hover:underline cursor-pointer disabled:opacity-50"
+            >
+              {refreshing ? 'Обновление…' : 'Обновить'}
+            </button>
+          ) : (
             <button
               type="button"
               onClick={() => setDbConfigOpen((v) => !v)}
@@ -243,6 +279,91 @@ export const RoomSyncModal: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Online Members & Name Bar */}
+            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                  Кто в комнате ({roomMembers.length})
+                </h3>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setRoomMemberName(nameDraft);
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    onBlur={() => {
+                      if (nameDraft.trim() !== roomMemberName) setRoomMemberName(nameDraft);
+                    }}
+                    placeholder={roomRole === 'dm' ? 'Твоё имя (Мастер)' : 'Как тебя зовут?'}
+                    maxLength={32}
+                    className="w-36 sm:w-44 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs text-[var(--fg-primary)] placeholder:text-[var(--fg-muted)]"
+                  />
+                  {nameDraft.trim() !== roomMemberName && (
+                    <button
+                      type="submit"
+                      className="btn-chamfer btn-chamfer-sm text-[11px]"
+                    >
+                      Ок
+                    </button>
+                  )}
+                </form>
+              </div>
+
+              {roomMembers.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {roomMembers.map((m) => {
+                    const isOnline = Date.now() - (m.lastSeen || 0) < 90_000;
+                    const isMe = m.deviceId === localDeviceId;
+                    return (
+                      <span
+                        key={m.deviceId}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--fg-primary)]"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isOnline ? 'bg-[var(--status-hp)]' : 'bg-[var(--fg-muted)]/50'
+                          }`}
+                        />
+                        <span className="font-semibold">{m.name}</span>
+                        <span className="text-[11px] text-[var(--fg-muted)]">
+                          {m.role === 'dm' ? 'Мастер' : m.heroName ? `· ${m.heroName}` : 'Игрок'}
+                          {isMe ? ' (вы)' : ''}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Prominent push-my-hero banner if user has local heroes not yet in the room */}
+            {unsyncedHeroes.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-[var(--accent-bronze-soft)] border border-[var(--border-strong)] space-y-2.5">
+                <div className="text-xs font-semibold text-[var(--fg-primary)]">
+                  Посадить своего героя за стол (чтобы Мастер видел его лист):
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {unsyncedHeroes.map((hero) => (
+                    <button
+                      key={hero.id}
+                      type="button"
+                      onClick={() => pushHeroToRoom(hero.id)}
+                      className="btn-chamfer btn-chamfer-primary btn-chamfer-sm text-xs"
+                    >
+                      <Icon name="plus" className="w-3.5 h-3.5" />
+                      Отправить: {hero.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Player -> DM Elevation (for DM opening invite link on a Tablet!) */}
             {roomRole === 'player' && (
@@ -345,28 +466,6 @@ export const RoomSyncModal: React.FC = () => {
                   ))}
                 </div>
               )}
-
-              {/* Local heroes not yet pushed to room */}
-              {unsyncedHeroes.length > 0 && (
-                <div className="pt-2 space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-                    Отправить своего героя в комнату
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {unsyncedHeroes.map((hero) => (
-                      <button
-                        key={hero.id}
-                        type="button"
-                        onClick={() => pushHeroToRoom(hero.id)}
-                        className="btn-chamfer btn-chamfer-sm text-xs"
-                      >
-                        <Icon name="plus" className="w-3.5 h-3.5" />
-                        {hero.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Disconnect */}
@@ -438,6 +537,28 @@ export const RoomSyncModal: React.FC = () => {
               >
                 Войти по коду
               </button>
+            </div>
+
+            {/* Display Name (shown to everyone in the room) */}
+            <div>
+              <label
+                htmlFor="room-member-name"
+                className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)] mb-1.5"
+              >
+                Твоё имя в комнате
+              </label>
+              <input
+                id="room-member-name"
+                type="text"
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={() => {
+                  if (nameDraft.trim() !== roomMemberName) setRoomMemberName(nameDraft);
+                }}
+                placeholder={tab === 'host' ? 'Например, Миша (Мастер)' : 'Например, Аня или Макс'}
+                maxLength={32}
+                className="w-full px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs text-[var(--fg-primary)] placeholder:text-[var(--fg-muted)]"
+              />
             </div>
 
             {tab === 'host' ? (

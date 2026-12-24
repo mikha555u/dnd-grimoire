@@ -80,6 +80,7 @@ export const DmTableView: React.FC = () => {
     roomRole,
     roomStatus,
     roomHeroIds,
+    roomMembers,
     setRoomModalOpen,
     dmSyncRevision,
     pushDmState
@@ -176,7 +177,10 @@ export const DmTableView: React.FC = () => {
   useEffect(() => {
     if (!roomCode || roomRole !== 'dm' || roomHeroIds.length === 0) return;
     setSeatedIds((prev) => {
-      if (prev === null) return null;
+      if (prev === null) {
+        saveSeatedHeroIds(roomHeroIds);
+        return roomHeroIds;
+      }
       const missing = roomHeroIds.filter((id) => !prev.includes(id));
       if (missing.length === 0) return prev;
       const next = [...prev, ...missing];
@@ -944,7 +948,9 @@ export const DmTableView: React.FC = () => {
                     : 'bg-[var(--fg-muted)]/60'
               }`}
             />
-            {roomCode ? `Комната ${roomCode} (QR и ссылка)` : 'Онлайн-комната и QR-код'}
+            {roomCode
+              ? `Комната ${roomCode} · ${roomMembers.length || 1} в сети (QR и ссылка)`
+              : 'Онлайн-комната и QR-код'}
           </button>
         </div>
 

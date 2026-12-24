@@ -24,6 +24,14 @@ export interface RemoteLogEntry {
   by: string;
 }
 
+export interface RoomMember {
+  deviceId: string;
+  name: string;
+  role: RoomRole;
+  heroName?: string | null;
+  lastSeen: number;
+}
+
 export interface RemoteHeroRecord {
   sheet: CharacterSheet;
   updatedAt: number;
@@ -39,6 +47,7 @@ export interface RoomSnapshot {
     updatedAt: number;
     dmPinHash?: string;
   };
+  members?: Record<string, RoomMember>;
   heroes?: Record<string, RemoteHeroRecord>;
   logs?: Record<string, RemoteLogEntry>;
 }
@@ -46,6 +55,7 @@ export interface RoomSnapshot {
 const DB_URL_STORAGE_KEY = 'grimoire-firebase-db-url-v1';
 const DEVICE_ID_STORAGE_KEY = 'grimoire-device-id-v1';
 const LAST_ROOM_STORAGE_KEY = 'grimoire-last-room-v1';
+const MEMBER_NAME_STORAGE_KEY = 'grimoire-member-name-v1';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -62,6 +72,25 @@ export function getLocalDeviceId(): string {
   } catch {
     return `dev_${Math.random().toString(36).slice(2, 10)}`;
   }
+}
+
+export function getSavedMemberName(): string {
+  try {
+    return (localStorage.getItem(MEMBER_NAME_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveMemberName(name: string): string {
+  const clean = name.trim().slice(0, 32);
+  try {
+    if (clean) localStorage.setItem(MEMBER_NAME_STORAGE_KEY, clean);
+    else localStorage.removeItem(MEMBER_NAME_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  return clean;
 }
 
 export function normalizeFirebaseDbUrl(raw: string): string {
@@ -332,6 +361,7 @@ export interface RoomSyncCallbacks {
   onRemoteHero: (record: RemoteHeroRecord) => void;
   onRemoteHeroIds: (heroIds: string[]) => void;
   onRemoteLog: (entry: RemoteLogEntry) => void;
+  onMembersChange?: (members: RoomMember[]) => void;
   onRemoteDmState?: (payload: DmSyncPayload) => void;
 }
 
@@ -350,6 +380,8 @@ export class FirebaseRoomClient {
   private closed = false;
   private reconnectTimer: number | null = null;
   private dmReconnectTimer: number | null = null;
+  private heartbeatTimer: number | null = null;
+  private currentMember: { name: string; role: RoomRole; heroName?: string | null } | null = null;
   private roomCache: RoomSnapshot = {};
   private lastPushedSheets = new Map<string, CharacterSheet>();
   private seenLogIds = new Set<string>();
@@ -521,6 +553,45 @@ export class FirebaseRoomClient {
     if (this.dmChannelKey) {
       this.openDmEventSource();
     }
+    this.startHeartbeat();
+  }
+
+  async announceMember(name: string, role: RoomRole, heroName?: string | null): Promise<void> {
+    if (this.closed) return;
+    const cleanName = name.trim() || (role === 'dm' ? 'Мастер' : 'Игрок');
+    this.currentMember = { name: cleanName, role, heroName: heroName ?? this.currentMember?.heroName ?? null };
+    const record: RoomMember = {
+      deviceId: this.deviceId,
+      name: cleanName,
+      role,
+      heroName: this.currentMember.heroName ?? null,
+      lastSeen: Date.now()
+    };
+    if (!this.roomCache.members) this.roomCache.members = {};
+    this.roomCache.members[this.deviceId] = record;
+    this.emitMembers();
+    try {
+      await fetch(this.roomUrl(`members/${encodeURIComponent(this.deviceId)}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(record)
+      });
+    } catch {
+      // heartbeat will retry
+    }
+  }
+
+  private startHeartbeat(): void {
+    if (this.heartbeatTimer !== null) window.clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = window.setInterval(() => {
+      if (this.closed || !this.currentMember) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      this.announceMember(this.currentMember.name, this.currentMember.role, this.currentMember.heroName).catch(() => {});
+    }, 25000);
+  }
+
+  async refreshNow(): Promise<void> {
+    await this.reconcileAndReconnect();
   }
 
   private openEventSource(): void {
@@ -659,6 +730,35 @@ export class FirebaseRoomClient {
       return;
     }
 
+    if (segments[0] === 'members') {
+      const devId = segments[1];
+      if (!devId) {
+        if (kind === 'put') {
+          this.roomCache.members = (data && typeof data === 'object' ? (data as Record<string, RoomMember>) : {}) || {};
+        } else if (data && typeof data === 'object') {
+          this.roomCache.members = { ...(this.roomCache.members || {}), ...(data as Record<string, RoomMember>) };
+        }
+      } else {
+        if (!this.roomCache.members) this.roomCache.members = {};
+        if (data === null) {
+          delete this.roomCache.members[devId];
+        } else if (segments.length === 2 && kind === 'put') {
+          this.roomCache.members[devId] = data as RoomMember;
+        } else if (segments.length === 2 && data && typeof data === 'object') {
+          this.roomCache.members[devId] = {
+            ...(this.roomCache.members[devId] || { deviceId: devId, name: 'Игрок', role: 'player', lastSeen: Date.now() }),
+            ...(data as Partial<RoomMember>)
+          };
+        } else {
+          const existing = (this.roomCache.members[devId] || { deviceId: devId, name: 'Игрок', role: 'player', lastSeen: Date.now() }) as unknown as Record<string, unknown>;
+          this.setNestedValue(existing, segments.slice(2), kind, data);
+          this.roomCache.members[devId] = existing as unknown as RoomMember;
+        }
+      }
+      this.emitMembers();
+      return;
+    }
+
     if (segments[0] === 'logs' && data && typeof data === 'object') {
       if (segments.length === 2) {
         this.emitLogIfNew(data as RemoteLogEntry);
@@ -711,6 +811,7 @@ export class FirebaseRoomClient {
   }
 
   private emitFullSnapshot(snap: RoomSnapshot): void {
+    this.emitMembers();
     this.emitAllHeroes();
     if (snap.logs) {
       const sorted = Object.values(snap.logs).sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -718,6 +819,17 @@ export class FirebaseRoomClient {
         this.emitLogIfNew(entry);
       }
     }
+  }
+
+  private emitMembers(): void {
+    const raw = this.roomCache.members || {};
+    const list = Object.values(raw)
+      .filter((m): m is RoomMember => Boolean(m && typeof m.name === 'string'))
+      .sort((a, b) => {
+        if (a.role !== b.role) return a.role === 'dm' ? -1 : 1;
+        return (b.lastSeen || 0) - (a.lastSeen || 0);
+      });
+    this.callbacks.onMembersChange?.(list);
   }
 
   private emitAllHeroes(): void {
@@ -808,7 +920,17 @@ export class FirebaseRoomClient {
   }
 
   disconnect(): void {
+    if (!this.closed && this.currentMember) {
+      fetch(this.roomUrl(`members/${encodeURIComponent(this.deviceId)}`), {
+        method: 'DELETE',
+        keepalive: true
+      }).catch(() => {});
+    }
     this.closed = true;
+    if (this.heartbeatTimer !== null) {
+      window.clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

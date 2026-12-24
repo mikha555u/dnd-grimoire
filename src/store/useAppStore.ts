@@ -7,6 +7,7 @@ import {
   generateDmPin,
   generateRoomCode,
   getSavedFirebaseDbUrl,
+  getSavedMemberName,
   hashDmPin,
   isValidFirebaseDbUrl,
   mergeRemoteHero,
@@ -15,9 +16,11 @@ import {
   readRoomParamsFromLocation,
   saveFirebaseDbUrl,
   saveLastRoomSession,
+  saveMemberName,
   type DmSyncPayload,
   type RemoteHeroRecord,
   type RemoteLogEntry,
+  type RoomMember,
   type RoomRole,
   type RoomStatus
 } from '../sync/roomSync';
@@ -80,6 +83,8 @@ interface AppState {
   roomCode: string | null;
   roomRole: RoomRole | null;
   roomDmPin: string | null;
+  roomMemberName: string;
+  roomMembers: RoomMember[];
   roomStatus: RoomStatus;
   roomError: string | null;
   roomHeroIds: string[];
@@ -95,10 +100,12 @@ interface AppState {
 
   setRoomModalOpen: (open: boolean) => void;
   setRoomDbUrl: (url: string) => void;
+  setRoomMemberName: (name: string) => void;
   createRoom: (dmPin?: string, heroIdsToShare?: string[]) => Promise<boolean>;
   joinRoom: (code: string, role?: RoomRole, dmPin?: string) => Promise<boolean>;
   elevateToDm: (dmPin: string) => Promise<boolean>;
   leaveRoom: () => void;
+  refreshRoom: () => Promise<void>;
   pushHeroToRoom: (heroId: string) => Promise<void>;
   pushDmState: (partial: Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'>) => void;
 
@@ -278,6 +285,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   roomCode: null,
   roomRole: null,
   roomDmPin: null,
+  roomMemberName: getSavedMemberName(),
+  roomMembers: [],
   roomStatus: 'offline',
   roomError: null,
   roomHeroIds: [],
@@ -385,6 +394,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ roomDbUrl: saved, roomError: null });
   },
 
+  setRoomMemberName: (name) => {
+    const saved = saveMemberName(name);
+    set({ roomMemberName: saved });
+    const { roomRole, activeCharacterId, characters } = get();
+    if (activeRoomClient && roomRole) {
+      const hero = characters.find((c) => c.id === activeCharacterId);
+      activeRoomClient.announceMember(saved || (roomRole === 'dm' ? 'Мастер' : 'Игрок'), roomRole, hero?.name || null).catch(() => {});
+    }
+  },
+
   createRoom: async (rawPin, heroIdsToShare) => {
     const dbUrl = get().roomDbUrl;
     if (!isValidFirebaseDbUrl(dbUrl)) {
@@ -423,6 +442,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         }));
       },
       onRemoteHeroIds: (heroIds) => set({ roomHeroIds: heroIds }),
+      onMembersChange: (members) => set({ roomMembers: members }),
       onRemoteHero: async (record: RemoteHeroRecord) => {
         const local = get().characters.find((c) => c.id === record.sheet.id);
         const tsMap = localFieldTimestamps.get(record.sheet.id) || {};
@@ -455,6 +475,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await client.createRoom(initialHeroes, pinHash, readLocalDmSnapshot());
       activeRoomClient = client;
       client.startStream();
+      client.announceMember(get().roomMemberName || 'Мастер', 'dm', null).catch(() => {});
       saveLastRoomSession({ code, role: 'dm', dmPin: pin });
       get().pushTableLog('Комната', `Создан онлайн-стол ${code} (героев: ${initialHeroes.length})`);
       return true;
@@ -505,6 +526,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         }));
       },
       onRemoteHeroIds: (heroIds) => set({ roomHeroIds: heroIds }),
+      onMembersChange: (members) => set({ roomMembers: members }),
       onRemoteHero: async (record: RemoteHeroRecord) => {
         const local = get().characters.find((c) => c.id === record.sheet.id);
         const tsMap = localFieldTimestamps.get(record.sheet.id) || {};
@@ -581,6 +603,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         client.enableDmChannel(verifiedDmHash);
       }
       client.startStream();
+      const currentHero = get().characters.find((c) => c.id === get().activeCharacterId);
+      client
+        .announceMember(
+          get().roomMemberName || (role === 'dm' ? 'Мастер' : 'Игрок'),
+          role,
+          role === 'player' ? currentHero?.name || null : null
+        )
+        .catch(() => {});
       saveLastRoomSession({ code, role, dmPin: role === 'dm' ? pin : undefined });
       set((s) => ({
         roomDmPin: role === 'dm' ? pin : null,
@@ -622,6 +652,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         return false;
       }
       activeRoomClient.enableDmChannel(candidateHash);
+      activeRoomClient.announceMember(get().roomMemberName || 'Мастер', 'dm', null).catch(() => {});
       saveLastRoomSession({ code: roomCode, role: 'dm', dmPin: pin });
       set({ roomRole: 'dm', roomDmPin: pin, roomError: null });
       get().pushTableLog('Комната', 'Устройство авторизовано как Мастер (синхронизация заметок, сцен и боя активна)');
@@ -648,6 +679,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       roomCode: null,
       roomRole: null,
       roomDmPin: null,
+      roomMembers: [],
       roomStatus: 'offline',
       roomError: null,
       roomHeroIds: []
@@ -655,6 +687,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (prevCode) {
       get().pushTableLog('Комната', `Отключено от стола ${prevCode} (активен офлайн-режим)`);
     }
+  },
+
+  refreshRoom: async () => {
+    if (!activeRoomClient) return;
+    await activeRoomClient.refreshNow();
   },
 
   pushHeroToRoom: async (heroId) => {
@@ -722,12 +759,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ characters: chars });
 
     if (activeRoomClient) {
-      const { roomRole, roomHeroIds } = get();
-      if (roomRole === 'dm' || roomHeroIds.includes(updated.id)) {
-        activeRoomClient.pushHeroUpdate(updated, logEvent).catch(() => {
-          set({ roomStatus: 'reconnecting' });
-        });
-      }
+      activeRoomClient.pushHeroUpdate(updated, logEvent).catch(() => {
+        set({ roomStatus: 'reconnecting' });
+      });
+      set((s) => ({
+        roomHeroIds: s.roomHeroIds.includes(updated.id) ? s.roomHeroIds : [...s.roomHeroIds, updated.id]
+      }));
     }
   },
 
@@ -743,6 +780,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   openCharacterSheet: (id) => {
     set({ activeCharacterId: id, view: 'sheet' });
+    const { roomRole, roomMemberName, characters } = get();
+    if (activeRoomClient && roomRole === 'player') {
+      const hero = characters.find((c) => c.id === id);
+      if (hero) {
+        activeRoomClient.announceMember(roomMemberName || 'Игрок', 'player', hero.name).catch(() => {});
+      }
+    }
   },
 
   loadDemoParty: async () => {
