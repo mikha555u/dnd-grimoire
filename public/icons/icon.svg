@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="96" fill="#131919"/>
+  <path d="M96 48H416L464 96V416L416 464H96L48 416V96L96 48Z" fill="#191615" stroke="#CFA868" stroke-width="10"/>
+  <path d="M128 84H384L428 128V384L384 428H128L84 384V128L128 84Z" stroke="#CFA868" stroke-opacity="0.32" stroke-width="4"/>
+  <!-- Open Grimoire Book -->
+  <path d="M148 164C148 148 160 136 176 136H348V352H176C160 352 148 364 148 380V164Z" fill="#231F1C" stroke="#CFA868" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M148 376C148 362 160 352 176 352H364" stroke="#CFA868" stroke-width="16" stroke-linecap="round"/>
+  <path d="M196 136V352" stroke="#CFA868" stroke-opacity="0.45" stroke-width="10"/>
+  <!-- D20 / Diamond Rune Accent -->
+  <path d="M276 190L314 244L276 298L238 244L276 190Z" fill="#CFA868" fill-opacity="0.18" stroke="#CFA868" stroke-width="12" stroke-linejoin="round"/>
+  <circle cx="276" cy="244" r="10" fill="#CFA868"/>
+</svg>

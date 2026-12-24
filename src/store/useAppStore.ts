@@ -1,0 +1,638 @@
+import { create } from 'zustand';
+import type { CharacterSheet, CompendiumData, CompendiumSpell, DiceRollEntry, MonsterTemplate } from '../types/dnd';
+import { createStarterParty, db, notifyTabsSync } from '../db/storage';
+import { createFreshWizardDraft, rollFormula, type WizardDraft } from '../engine/rules';
+import {
+  FirebaseRoomClient,
+  generateRoomCode,
+  getSavedFirebaseDbUrl,
+  isValidFirebaseDbUrl,
+  mergeRemoteHero,
+  normalizeRoomCode,
+  readRoomParamsFromLocation,
+  saveFirebaseDbUrl,
+  saveLastRoomSession,
+  type RemoteHeroRecord,
+  type RemoteLogEntry,
+  type RoomRole,
+  type RoomStatus
+} from '../sync/roomSync';
+
+export type AppView = 'library' | 'wizard' | 'sheet' | 'dm-table';
+export type AppTheme = 'light' | 'dark' | 'bloodborne' | 'bg3';
+
+export const APP_THEMES: { id: AppTheme; labelRu: string; swatch: string; accent: string }[] = [
+  { id: 'light', labelRu: 'Светлая', swatch: '#F8F9FB', accent: '#27364B' },
+  { id: 'dark', labelRu: 'Тёмная', swatch: '#181B22', accent: '#7AA2F7' },
+  { id: 'bloodborne', labelRu: 'Рождённый в крови', swatch: '#131919', accent: '#948161' },
+  { id: 'bg3', labelRu: 'Врата Балдура', swatch: '#191615', accent: '#CFA868' }
+];
+
+export interface ConcentrationAlert {
+  characterId: string;
+  characterName: string;
+  spellName: string;
+  dc: number;
+}
+
+interface AppState {
+  view: AppView;
+  theme: AppTheme;
+  compendium: CompendiumData | null;
+  spells: CompendiumSpell[];
+  monsters: MonsterTemplate[];
+  loading: boolean;
+  error: string | null;
+
+  characters: CharacterSheet[];
+  activeCharacterId: string | null;
+
+  wizardDraft: WizardDraft;
+  wizardStep: number;
+
+  diceLog: DiceRollEntry[];
+  diceDrawerOpen: boolean;
+  diceMode: 'normal' | 'advantage' | 'disadvantage';
+
+  concentrationAlerts: ConcentrationAlert[];
+  tableLog: { id: string; time: string; actor: string; message: string }[];
+
+  // Live online room sync (optional; offline IndexedDB + BroadcastChannel stays default)
+  roomDbUrl: string;
+  roomCode: string | null;
+  roomRole: RoomRole | null;
+  roomStatus: RoomStatus;
+  roomError: string | null;
+  roomHeroIds: string[];
+  roomModalOpen: boolean;
+  pendingJoinCode: string | null;
+
+  init: () => Promise<void>;
+  reloadCharacters: () => Promise<void>;
+  setView: (view: AppView) => void;
+  setTheme: (theme: AppTheme) => void;
+  toggleTheme: () => void;
+
+  setRoomModalOpen: (open: boolean) => void;
+  setRoomDbUrl: (url: string) => void;
+  createRoom: (heroIdsToShare?: string[]) => Promise<boolean>;
+  joinRoom: (code: string, role?: RoomRole) => Promise<boolean>;
+  leaveRoom: () => void;
+  pushHeroToRoom: (heroId: string) => Promise<void>;
+
+  startNewWizard: () => void;
+  updateWizardDraft: (patch: Partial<WizardDraft>) => void;
+  setWizardStep: (step: number) => void;
+
+  saveCharacter: (sheet: CharacterSheet, logEvent?: string) => Promise<void>;
+  deleteCharacter: (id: string) => Promise<void>;
+  openCharacterSheet: (id: string) => void;
+  loadDemoParty: () => Promise<void>;
+  importCharactersBatch: (sheets: CharacterSheet[]) => Promise<void>;
+
+  roll: (formula: string, label?: string, actorName?: string, overrideMode?: 'normal' | 'advantage' | 'disadvantage') => DiceRollEntry;
+  setDiceDrawerOpen: (open: boolean) => void;
+  setDiceMode: (mode: 'normal' | 'advantage' | 'disadvantage') => void;
+
+  pushConcentrationAlert: (alert: ConcentrationAlert) => void;
+  dismissConcentrationAlert: (characterId: string, dropSpell: boolean) => Promise<void>;
+  pushTableLog: (actor: string, message: string) => void;
+  clearTableLog: () => void;
+}
+
+function nowHHMM(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+const VALID_THEMES: AppTheme[] = ['light', 'dark', 'bloodborne', 'bg3'];
+
+const THEME_META_COLORS: Record<AppTheme, string> = {
+  light: '#F8F9FB',
+  dark: '#181B22',
+  bloodborne: '#090D0D',
+  bg3: '#100F10'
+};
+
+const applyThemeToDocument = (t: AppTheme) => {
+  document.documentElement.setAttribute('data-theme', t);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', THEME_META_COLORS[t]);
+  }
+};
+
+let activeRoomClient: FirebaseRoomClient | null = null;
+const localFieldTimestamps = new Map<string, Record<string, number>>();
+
+const safeGetTheme = (): AppTheme => {
+  try {
+    const raw = localStorage.getItem('grimoire-theme-v2') as AppTheme | null;
+    return raw && VALID_THEMES.includes(raw) ? raw : 'light';
+  } catch {
+    return 'light';
+  }
+};
+
+const safeSetTheme = (t: AppTheme) => {
+  try {
+    localStorage.setItem('grimoire-theme-v2', t);
+  } catch {
+    // ignore in restricted file/iframe sandboxes
+  }
+};
+
+let memoryFallbackChars: CharacterSheet[] | null = null;
+
+async function readStoredChars(): Promise<CharacterSheet[]> {
+  if (memoryFallbackChars !== null) {
+    return [...memoryFallbackChars].sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+  try {
+    return await db.characters.orderBy('updatedAt').reverse().toArray();
+  } catch {
+    memoryFallbackChars = [];
+    return [];
+  }
+}
+
+async function putStoredChar(sheet: CharacterSheet): Promise<void> {
+  if (memoryFallbackChars !== null) {
+    memoryFallbackChars = [sheet, ...memoryFallbackChars.filter((c) => c.id !== sheet.id)];
+    return;
+  }
+  try {
+    await db.characters.put(sheet);
+  } catch {
+    memoryFallbackChars = [sheet];
+  }
+}
+
+async function bulkPutStoredChars(sheets: CharacterSheet[]): Promise<void> {
+  if (memoryFallbackChars !== null) {
+    const ids = new Set(sheets.map((s) => s.id));
+    memoryFallbackChars = [...sheets, ...memoryFallbackChars.filter((c) => !ids.has(c.id))];
+    return;
+  }
+  try {
+    await db.characters.bulkPut(sheets);
+  } catch {
+    memoryFallbackChars = [...sheets];
+  }
+}
+
+async function deleteStoredChar(id: string): Promise<void> {
+  if (memoryFallbackChars !== null) {
+    memoryFallbackChars = memoryFallbackChars.filter((c) => c.id !== id);
+    return;
+  }
+  try {
+    await db.characters.delete(id);
+  } catch {
+    memoryFallbackChars = [];
+  }
+}
+
+export const useAppStore = create<AppState>((set, get) => ({
+  view: 'library',
+  theme: safeGetTheme(),
+  compendium: null,
+  spells: [],
+  monsters: [],
+  loading: true,
+  error: null,
+
+  characters: [],
+  activeCharacterId: null,
+
+  wizardDraft: createFreshWizardDraft(),
+  wizardStep: 0,
+
+  diceLog: [],
+  diceDrawerOpen: false,
+  diceMode: 'normal',
+
+  concentrationAlerts: [],
+  tableLog: [
+    { id: 'init_1', time: nowHHMM(), actor: 'Стол Мастера', message: 'Локальная синхронизация вкладок (IndexedDB + BroadcastChannel) активна' }
+  ],
+
+  roomDbUrl: getSavedFirebaseDbUrl(),
+  roomCode: null,
+  roomRole: null,
+  roomStatus: 'offline',
+  roomError: null,
+  roomHeroIds: [],
+  roomModalOpen: false,
+  pendingJoinCode: null,
+
+  init: async () => {
+    try {
+      const savedTheme = safeGetTheme();
+      applyThemeToDocument(savedTheme);
+
+      const embeddedComp = (window as any).__GRIMOIRE_COMPENDIUM__ as CompendiumData | undefined;
+      const embeddedSpells = (window as any).__GRIMOIRE_SPELLS__ as CompendiumSpell[] | undefined;
+      const embeddedMonsters = (window as any).__GRIMOIRE_MONSTERS__ as MonsterTemplate[] | undefined;
+
+      let compendium: CompendiumData;
+      let spells: CompendiumSpell[];
+      let monsters: MonsterTemplate[] = [];
+
+      if (embeddedComp && embeddedSpells) {
+        compendium = embeddedComp;
+        spells = embeddedSpells;
+        monsters = embeddedMonsters || [];
+      } else {
+        const base = import.meta.env.BASE_URL || './';
+        const [compRes, spellsRes, monstersRes] = await Promise.all([
+          fetch(`${base}data/compendium.json`),
+          fetch(`${base}data/spells-full.json`),
+          fetch(`${base}data/monsters.json`).catch(() => null)
+        ]);
+        if (!compRes.ok || !spellsRes.ok) {
+          throw new Error('Не удалось загрузить локальную базу компендиума 5e');
+        }
+        [compendium, spells] = await Promise.all([compRes.json(), spellsRes.json()]);
+        if (monstersRes && monstersRes.ok) {
+          monsters = await monstersRes.json();
+        }
+      }
+
+      const chars = await readStoredChars();
+      const urlParams = readRoomParamsFromLocation();
+      let roomDbUrl = get().roomDbUrl;
+      if (urlParams.dbUrl) {
+        roomDbUrl = saveFirebaseDbUrl(urlParams.dbUrl);
+      }
+
+      set({
+        compendium,
+        spells,
+        monsters,
+        characters: chars,
+        activeCharacterId: chars[0]?.id || null,
+        theme: savedTheme,
+        roomDbUrl,
+        pendingJoinCode: urlParams.roomCode,
+        roomModalOpen: Boolean(urlParams.roomCode),
+        loading: false
+      });
+
+      // Auto-connect immediately if invite link has both room code and valid Firebase URL
+      if (urlParams.roomCode && isValidFirebaseDbUrl(roomDbUrl)) {
+        get().joinRoom(urlParams.roomCode, 'player');
+      }
+    } catch (err: any) {
+      set({ error: err?.message || 'Ошибка инициализации', loading: false });
+    }
+  },
+
+  reloadCharacters: async () => {
+    const chars = await readStoredChars();
+    set((s) => ({
+      characters: chars,
+      activeCharacterId: s.activeCharacterId && chars.some((c) => c.id === s.activeCharacterId) ? s.activeCharacterId : chars[0]?.id || null
+    }));
+  },
+
+  setView: (view) => set({ view }),
+
+  setTheme: (next) => {
+    applyThemeToDocument(next);
+    safeSetTheme(next);
+    set({ theme: next });
+  },
+
+  toggleTheme: () => {
+    const idx = VALID_THEMES.indexOf(get().theme);
+    const next = VALID_THEMES[(idx + 1) % VALID_THEMES.length];
+    applyThemeToDocument(next);
+    safeSetTheme(next);
+    set({ theme: next });
+  },
+
+  setRoomModalOpen: (open) => set({ roomModalOpen: open }),
+
+  setRoomDbUrl: (url) => {
+    const saved = saveFirebaseDbUrl(url);
+    set({ roomDbUrl: saved, roomError: null });
+  },
+
+  createRoom: async (heroIdsToShare) => {
+    const dbUrl = get().roomDbUrl;
+    if (!isValidFirebaseDbUrl(dbUrl)) {
+      set({
+        roomError: 'Укажите корректный URL Firebase Realtime Database (https://...firebasedatabase.app).'
+      });
+      return false;
+    }
+
+    if (activeRoomClient) {
+      activeRoomClient.disconnect();
+      activeRoomClient = null;
+    }
+
+    const code = generateRoomCode(5);
+    set({ roomStatus: 'connecting', roomError: null, roomCode: code, roomRole: 'dm' });
+
+    const allChars = get().characters;
+    const initialHeroes =
+      heroIdsToShare && heroIdsToShare.length > 0
+        ? allChars.filter((c) => heroIdsToShare.includes(c.id))
+        : allChars;
+
+    const client = new FirebaseRoomClient(dbUrl, code, {
+      onStatusChange: (status, error) => {
+        set((s) => ({
+          roomStatus: status,
+          roomError: error !== undefined ? error : status === 'connected' ? null : s.roomError
+        }));
+      },
+      onRemoteHeroIds: (heroIds) => set({ roomHeroIds: heroIds }),
+      onRemoteHero: async (record: RemoteHeroRecord) => {
+        const local = get().characters.find((c) => c.id === record.sheet.id);
+        const tsMap = localFieldTimestamps.get(record.sheet.id) || {};
+        const { merged, nextFieldTs, changed } = mergeRemoteHero(local, tsMap, record);
+        if (!changed) return;
+        localFieldTimestamps.set(merged.id, nextFieldTs);
+        await putStoredChar(merged);
+        notifyTabsSync();
+        const chars = await readStoredChars();
+        set((s) => ({
+          characters: chars,
+          activeCharacterId: s.activeCharacterId || merged.id
+        }));
+      },
+      onRemoteLog: (entry: RemoteLogEntry) => {
+        set((s) => ({
+          tableLog: [
+            { id: entry.id, time: entry.time, actor: entry.actor, message: entry.message },
+            ...s.tableLog.filter((x) => x.id !== entry.id)
+          ].slice(0, 40)
+        }));
+      }
+    });
+
+    try {
+      await client.createRoom(initialHeroes);
+      activeRoomClient = client;
+      client.startStream();
+      saveLastRoomSession({ code, role: 'dm' });
+      get().pushTableLog('Комната', `Создан онлайн-стол ${code} (героев: ${initialHeroes.length})`);
+      return true;
+    } catch (err: unknown) {
+      client.disconnect();
+      set({
+        roomStatus: 'error',
+        roomCode: null,
+        roomRole: null,
+        roomError: err instanceof Error ? err.message : 'Не удалось создать комнату'
+      });
+      return false;
+    }
+  },
+
+  joinRoom: async (rawCode, role = 'player') => {
+    const dbUrl = get().roomDbUrl;
+    const code = normalizeRoomCode(rawCode);
+    if (!isValidFirebaseDbUrl(dbUrl)) {
+      set({
+        roomError: 'Укажите URL Firebase Realtime Database (или откройте полную ссылку-приглашение от Мастера).'
+      });
+      return false;
+    }
+    if (code.length < 4) {
+      set({ roomError: 'Введите код комнаты (4–8 символов).' });
+      return false;
+    }
+
+    if (activeRoomClient) {
+      activeRoomClient.disconnect();
+      activeRoomClient = null;
+    }
+
+    set({ roomStatus: 'connecting', roomError: null, roomCode: code, roomRole: role, pendingJoinCode: null });
+
+    const client = new FirebaseRoomClient(dbUrl, code, {
+      onStatusChange: (status, error) => {
+        set((s) => ({
+          roomStatus: status,
+          roomError: error !== undefined ? error : status === 'connected' ? null : s.roomError
+        }));
+      },
+      onRemoteHeroIds: (heroIds) => set({ roomHeroIds: heroIds }),
+      onRemoteHero: async (record: RemoteHeroRecord) => {
+        const local = get().characters.find((c) => c.id === record.sheet.id);
+        const tsMap = localFieldTimestamps.get(record.sheet.id) || {};
+        const { merged, nextFieldTs, changed } = mergeRemoteHero(local, tsMap, record);
+        if (!changed) return;
+        localFieldTimestamps.set(merged.id, nextFieldTs);
+        await putStoredChar(merged);
+        notifyTabsSync();
+        const chars = await readStoredChars();
+        set((s) => ({
+          characters: chars,
+          activeCharacterId: s.activeCharacterId || merged.id
+        }));
+      },
+      onRemoteLog: (entry: RemoteLogEntry) => {
+        set((s) => ({
+          tableLog: [
+            { id: entry.id, time: entry.time, actor: entry.actor, message: entry.message },
+            ...s.tableLog.filter((x) => x.id !== entry.id)
+          ].slice(0, 40)
+        }));
+      }
+    });
+
+    try {
+      const existing = await client.checkRoomExists();
+      if (!existing) {
+        client.disconnect();
+        set({
+          roomStatus: 'offline',
+          roomCode: null,
+          roomRole: null,
+          roomError: `Комната ${code} не найдена. Проверьте код у Мастера.`
+        });
+        return false;
+      }
+      activeRoomClient = client;
+      client.startStream();
+      saveLastRoomSession({ code, role });
+      get().pushTableLog('Комната', `Подключение к столу ${code} (${role === 'dm' ? 'Мастер' : 'Игрок'})`);
+      return true;
+    } catch (err: unknown) {
+      client.disconnect();
+      set({
+        roomStatus: 'error',
+        roomCode: null,
+        roomRole: null,
+        roomError: err instanceof Error ? err.message : 'Ошибка подключения к комнате'
+      });
+      return false;
+    }
+  },
+
+  leaveRoom: () => {
+    const prevCode = get().roomCode;
+    if (activeRoomClient) {
+      activeRoomClient.disconnect();
+      activeRoomClient = null;
+    }
+    saveLastRoomSession(null);
+    set({
+      roomCode: null,
+      roomRole: null,
+      roomStatus: 'offline',
+      roomError: null,
+      roomHeroIds: []
+    });
+    if (prevCode) {
+      get().pushTableLog('Комната', `Отключено от стола ${prevCode} (активен офлайн-режим)`);
+    }
+  },
+
+  pushHeroToRoom: async (heroId) => {
+    if (!activeRoomClient) return;
+    const hero = get().characters.find((c) => c.id === heroId);
+    if (!hero) return;
+    try {
+      await activeRoomClient.pushHeroUpdate(hero, 'подключён к столу');
+      set((s) => ({
+        roomHeroIds: s.roomHeroIds.includes(heroId) ? s.roomHeroIds : [...s.roomHeroIds, heroId]
+      }));
+    } catch (err: unknown) {
+      set({
+        roomError: err instanceof Error ? err.message : 'Не удалось отправить героя в комнату'
+      });
+    }
+  },
+
+  startNewWizard: () => {
+    set({
+      wizardDraft: createFreshWizardDraft(),
+      wizardStep: 0,
+      view: 'wizard'
+    });
+  },
+
+  updateWizardDraft: (patch) => {
+    set((s) => ({ wizardDraft: { ...s.wizardDraft, ...patch } }));
+  },
+
+  setWizardStep: (step) => set({ wizardStep: step }),
+
+  saveCharacter: async (sheet, logEvent) => {
+    const now = Date.now();
+    const updated = { ...sheet, updatedAt: now };
+    const tsMap = { ...(localFieldTimestamps.get(updated.id) || {}) };
+    const prevLocal = get().characters.find((c) => c.id === updated.id);
+    for (const key of Object.keys(updated)) {
+      if (!prevLocal || JSON.stringify((prevLocal as any)[key]) !== JSON.stringify((updated as any)[key])) {
+        tsMap[key] = now;
+      }
+    }
+    localFieldTimestamps.set(updated.id, tsMap);
+
+    await putStoredChar(updated);
+    notifyTabsSync();
+    const chars = await readStoredChars();
+    if (logEvent) {
+      get().pushTableLog(updated.name, logEvent);
+    }
+    set({ characters: chars });
+
+    if (activeRoomClient) {
+      const { roomRole, roomHeroIds } = get();
+      if (roomRole === 'dm' || roomHeroIds.includes(updated.id)) {
+        activeRoomClient.pushHeroUpdate(updated, logEvent).catch(() => {
+          set({ roomStatus: 'reconnecting' });
+        });
+      }
+    }
+  },
+
+  deleteCharacter: async (id) => {
+    await deleteStoredChar(id);
+    notifyTabsSync();
+    const chars = await readStoredChars();
+    set((s) => ({
+      characters: chars,
+      activeCharacterId: s.activeCharacterId === id ? chars[0]?.id || null : s.activeCharacterId
+    }));
+  },
+
+  openCharacterSheet: (id) => {
+    set({ activeCharacterId: id, view: 'sheet' });
+  },
+
+  loadDemoParty: async () => {
+    const party = createStarterParty();
+    await bulkPutStoredChars(party);
+    notifyTabsSync();
+    const chars = await readStoredChars();
+    get().pushTableLog('Группа', 'Загружен демонстрационный отряд (4 героя 5-го уровня)');
+    set({ characters: chars, activeCharacterId: party[0].id });
+  },
+
+  importCharactersBatch: async (sheets) => {
+    await bulkPutStoredChars(sheets);
+    notifyTabsSync();
+    const chars = await readStoredChars();
+    get().pushTableLog('Импорт JSON', `Добавлено героев: ${sheets.length}`);
+    set({ characters: chars, activeCharacterId: sheets[0]?.id || get().activeCharacterId });
+  },
+
+  roll: (formula, label, actorName, overrideMode) => {
+    const entry = rollFormula(formula, {
+      actorName: actorName || 'Стол',
+      label,
+      mode: overrideMode || get().diceMode
+    });
+    get().pushTableLog(
+      entry.actorName,
+      `бросок «${entry.label}»: ${entry.total} (${entry.formula} → [${entry.rolls.join(', ')}])`
+    );
+    set((s) => ({
+      diceLog: [entry, ...s.diceLog].slice(0, 30),
+      diceDrawerOpen: true
+    }));
+    return entry;
+  },
+
+  setDiceDrawerOpen: (open) => set({ diceDrawerOpen: open }),
+  setDiceMode: (mode) => set({ diceMode: mode }),
+
+  pushConcentrationAlert: (alert) => {
+    set((s) => ({
+      concentrationAlerts: [alert, ...s.concentrationAlerts.filter((a) => a.characterId !== alert.characterId)]
+    }));
+  },
+
+  dismissConcentrationAlert: async (characterId, dropSpell) => {
+    if (dropSpell) {
+      const hero = get().characters.find((c) => c.id === characterId);
+      if (hero && hero.concentrationSpell) {
+        const dropped = hero.concentrationSpell;
+        await get().saveCharacter({ ...hero, concentrationSpell: null }, `теряет Концентрацию на «${dropped}»`);
+      }
+    }
+    set((s) => ({
+      concentrationAlerts: s.concentrationAlerts.filter((a) => a.characterId !== characterId)
+    }));
+  },
+
+  pushTableLog: (actor, message) => {
+    set((s) => ({
+      tableLog: [{ id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, time: nowHHMM(), actor, message }, ...s.tableLog].slice(0, 40)
+    }));
+  },
+
+  clearTableLog: () => {
+    set({
+      tableLog: [{ id: `log_${Date.now()}`, time: nowHHMM(), actor: 'Стол Мастера', message: 'Хроника очищена' }]
+    });
+  }
+}));

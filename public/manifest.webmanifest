@@ -1,0 +1,32 @@
+{
+  "name": "Гримуар — D&D 5e Лист и Стол Мастера",
+  "short_name": "Гримуар",
+  "description": "Лист персонажа D&D 5e (2014), боевой режим для телефона и Стол Мастера с живой синхронизацией комнаты.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#100f10",
+  "theme_color": "#181b22",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

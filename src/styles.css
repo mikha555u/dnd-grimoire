@@ -1,0 +1,841 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   1. СВЕТЛАЯ (Чистый лист персонажа — основная тема по умолчанию)
+   ========================================================================== */
+:root,
+html[data-theme="light"] {
+  color-scheme: light;
+  --font-display: "Onest", system-ui, -apple-system, sans-serif;
+  --font-sans: "Onest", system-ui, -apple-system, sans-serif;
+  --p-density: 1;
+
+  --bg-canvas: oklch(0.985 0.002 250);
+  --bg-surface: oklch(0.998 0.001 250);
+  --bg-elevated: oklch(0.958 0.004 250);
+  --bg-hover: oklch(0.932 0.006 250);
+  --border-subtle: oklch(0.912 0.005 250);
+  --border-strong: oklch(0.765 0.010 250);
+
+  --fg-primary: oklch(0.175 0.010 255);
+  --fg-secondary: oklch(0.385 0.014 255);
+  --fg-muted: oklch(0.535 0.012 255);
+
+  --accent-bronze: oklch(0.305 0.042 252);
+  --accent-bronze-hover: oklch(0.245 0.045 252);
+  --accent-bronze-soft: oklch(0.946 0.012 250);
+  --accent-ink: oklch(0.995 0.001 250);
+
+  --status-hp: oklch(0.495 0.145 154);
+  --status-hp-soft: oklch(0.955 0.030 154);
+  --status-warn: oklch(0.545 0.145 68);
+  --status-warn-soft: oklch(0.958 0.036 74);
+  /* Фиолетовая порча для негативных состояний и проклятий */
+  --status-blight: oklch(0.455 0.155 302);
+  --status-blight-soft: oklch(0.952 0.032 302);
+  /* Кроваво-тёмный багрянец для критического урона и 0 ХП / при смерти */
+  --status-danger: oklch(0.425 0.165 18);
+  --status-danger-soft: oklch(0.948 0.030 18);
+  --status-arcane: oklch(0.495 0.155 254);
+  --status-arcane-soft: oklch(0.952 0.028 254);
+
+  --canvas-bg-image: none;
+  --surface-sheen: none;
+  --surface-shadow: none;
+  --crest-ring: var(--border-strong);
+  --crest-bg: var(--bg-elevated);
+
+  accent-color: var(--accent-bronze);
+  scrollbar-color: var(--border-strong) var(--bg-canvas);
+}
+
+/* ==========================================================================
+   2. ТЁМНАЯ (Спокойный графит в стиле Antigravity)
+   ========================================================================== */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: oklch(0.168 0.008 245);
+  --bg-surface: oklch(0.208 0.010 245);
+  --bg-elevated: oklch(0.252 0.012 245);
+  --bg-hover: oklch(0.292 0.014 245);
+  --border-subtle: oklch(0.305 0.012 245);
+  --border-strong: oklch(0.425 0.018 245);
+
+  --fg-primary: oklch(0.942 0.006 245);
+  --fg-secondary: oklch(0.768 0.010 245);
+  --fg-muted: oklch(0.605 0.010 245);
+
+  --accent-bronze: oklch(0.725 0.115 256);
+  --accent-bronze-hover: oklch(0.790 0.105 256);
+  --accent-bronze-soft: oklch(0.255 0.036 256);
+  --accent-ink: oklch(0.155 0.014 250);
+
+  --status-hp: oklch(0.705 0.145 154);
+  --status-hp-soft: oklch(0.242 0.042 154);
+  --status-warn: oklch(0.765 0.135 70);
+  --status-warn-soft: oklch(0.262 0.044 70);
+  --status-blight: oklch(0.735 0.150 302);
+  --status-blight-soft: oklch(0.245 0.054 302);
+  /* Кроваво-тёмный багрянец для 0 ХП и спасбросков от смерти */
+  --status-danger: oklch(0.625 0.175 18);
+  --status-danger-soft: oklch(0.222 0.068 18);
+  --status-arcane: oklch(0.725 0.135 254);
+  --status-arcane-soft: oklch(0.245 0.044 254);
+
+  --canvas-bg-image: none;
+  --surface-sheen: none;
+  --surface-shadow: none;
+  --crest-ring: var(--border-strong);
+  --crest-bg: var(--bg-elevated);
+
+  accent-color: var(--accent-bronze);
+  scrollbar-color: var(--border-strong) var(--bg-canvas);
+}
+
+/* ==========================================================================
+   3. РОЖДЁННЫЙ В КРОВИ (Bloodborne: петроль #1B353F, сланец #131919, бронза #948161)
+   ========================================================================== */
+html[data-theme="bloodborne"] {
+  color-scheme: dark;
+  --bg-canvas: #090d0d;
+  --bg-surface: #131919;
+  --bg-elevated: #1c2528;
+  --bg-hover: #242f35;
+  --border-subtle: #242f35;
+  --border-strong: rgba(148, 129, 97, 0.56);
+
+  --fg-primary: #d8dad2;
+  --fg-secondary: #aeb2a8;
+  --fg-muted: #989a8f;
+
+  --accent-bronze: #948161;
+  --accent-bronze-hover: #ad9a78;
+  --accent-bronze-soft: #1b353f;
+  --accent-ink: #080b0b;
+
+  --status-hp: oklch(0.685 0.110 158);
+  --status-hp-soft: oklch(0.232 0.036 165);
+  --status-warn: oklch(0.735 0.115 74);
+  --status-warn-soft: oklch(0.252 0.042 74);
+  --status-blight: oklch(0.705 0.138 302);
+  --status-blight-soft: oklch(0.228 0.052 302);
+  /* Густой кроваво-тёмный */
+  --status-danger: oklch(0.585 0.168 18);
+  --status-danger-soft: oklch(0.205 0.068 18);
+  --status-arcane: oklch(0.715 0.092 208);
+  --status-arcane-soft: #1b353f;
+
+  --canvas-bg-image: radial-gradient(115% 65% at 50% 0%, rgba(27, 53, 63, 0.62) 0%, rgba(19, 25, 25, 0.35) 45%, #090d0d 100%);
+  --surface-sheen: linear-gradient(180deg, rgba(27, 53, 63, 0.32) 0%, rgba(19, 25, 25, 0) 58%);
+  --surface-shadow: inset 0 1px 0 rgba(182, 164, 130, 0.22), inset 0 0 26px rgba(4, 6, 5, 0.55);
+  --crest-ring: #948161;
+  --crest-bg: #1b353f;
+
+  accent-color: var(--accent-bronze);
+  scrollbar-color: #3a4a52 #090d0d;
+}
+
+/* ==========================================================================
+   4. ВРАТА БАЛДУРА (Baldur's Gate 3: дымчатый градиент, золотая кромка, рубин и лазурь)
+   ========================================================================== */
+html[data-theme="bg3"] {
+  color-scheme: dark;
+  --bg-canvas: #100f10;
+  --bg-surface: #191615;
+  --bg-elevated: #231f1c;
+  --bg-hover: #2d2723;
+  --border-subtle: rgba(196, 160, 102, 0.26);
+  --border-strong: rgba(223, 192, 136, 0.56);
+
+  --fg-primary: #f0eae0;
+  --fg-secondary: #c9bfb0;
+  --fg-muted: #9e9485;
+
+  --accent-bronze: #cfa868;
+  --accent-bronze-hover: #e2c288;
+  --accent-bronze-soft: rgba(207, 168, 104, 0.16);
+  --accent-ink: #141110;
+
+  --status-hp: oklch(0.695 0.135 152);
+  --status-hp-soft: oklch(0.238 0.042 152);
+  --status-warn: oklch(0.765 0.135 72);
+  --status-warn-soft: oklch(0.262 0.048 72);
+  --status-blight: oklch(0.725 0.148 302);
+  --status-blight-soft: oklch(0.238 0.056 302);
+  /* Кроваво-тёмный багрянец при смерти / 0 ХП */
+  --status-danger: oklch(0.605 0.175 18);
+  --status-danger-soft: oklch(0.215 0.072 18);
+  --status-arcane: oklch(0.725 0.130 246);
+  --status-arcane-soft: oklch(0.242 0.055 246);
+
+  --canvas-bg-image: radial-gradient(120% 70% at 50% 0%, rgba(48, 39, 31, 0.72) 0%, rgba(24, 21, 20, 0.45) 48%, #100f10 100%);
+  --surface-sheen: linear-gradient(180deg, rgba(218, 182, 122, 0.09) 0%, rgba(25, 22, 21, 0) 54%);
+  --surface-shadow: inset 0 1px 0 rgba(235, 206, 152, 0.25), inset 0 0 28px rgba(0, 0, 0, 0.52);
+  --crest-ring: #dfc088;
+  --crest-bg: #25201c;
+
+  accent-color: var(--accent-bronze);
+  scrollbar-color: rgba(207, 168, 104, 0.45) #100f10;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --border-subtle: CanvasText;
+    --border-strong: Highlight;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  background-image: var(--canvas-bg-image);
+  background-attachment: fixed;
+  color: var(--fg-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Accessible keyboard focus ring across all interactive elements (P1 a11y) */
+:is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-bronze);
+  outline-offset: 2px;
+}
+
+/* Atmospheric depth + crisp 45-deg octagonal bevel on ALL large panels in Bloodborne & BG3 */
+html[data-theme="bloodborne"] :is(section, article, header, aside).rounded-2xl,
+html[data-theme="bloodborne"] :is(div, button).rounded-2xl[class*="bg-[var(--bg-surface)]"],
+html[data-theme="bg3"] :is(section, article, header, aside).rounded-2xl,
+html[data-theme="bg3"] :is(div, button).rounded-2xl[class*="bg-[var(--bg-surface)]"] {
+  --p-oct: 11px;
+  --p-oct-in: 10px;
+  position: relative;
+  isolation: isolate;
+  border-radius: 0 !important;
+  border-color: transparent !important;
+  background-color: var(--border-strong);
+  background-image: linear-gradient(180deg, var(--border-strong) 0%, var(--border-subtle) 100%);
+  clip-path: polygon(
+    var(--p-oct) 0%,
+    calc(100% - var(--p-oct)) 0%,
+    100% var(--p-oct),
+    100% calc(100% - var(--p-oct)),
+    calc(100% - var(--p-oct)) 100%,
+    var(--p-oct) 100%,
+    0% calc(100% - var(--p-oct)),
+    0% var(--p-oct)
+  );
+  box-shadow: none;
+}
+
+html[data-theme="bloodborne"] :is(section, article, header, aside).rounded-2xl::before,
+html[data-theme="bloodborne"] :is(div, button).rounded-2xl[class*="bg-[var(--bg-surface)]"]::before,
+html[data-theme="bg3"] :is(section, article, header, aside).rounded-2xl::before,
+html[data-theme="bg3"] :is(div, button).rounded-2xl[class*="bg-[var(--bg-surface)]"]::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--bg-surface);
+  background-image: var(--surface-sheen);
+  box-shadow: var(--surface-shadow);
+  clip-path: polygon(
+    var(--p-oct-in) 0%,
+    calc(100% - var(--p-oct-in)) 0%,
+    100% var(--p-oct-in),
+    100% calc(100% - var(--p-oct-in)),
+    calc(100% - var(--p-oct-in)) 100%,
+    var(--p-oct-in) 100%,
+    0% calc(100% - var(--p-oct-in)),
+    0% var(--p-oct-in)
+  );
+}
+
+html[data-theme="bloodborne"] .font-display,
+html[data-theme="bg3"] .font-display {
+  color: var(--fg-primary);
+}
+
+/* Signature 45-deg octagonal chamfered plaque for DM Table cards across ALL 4 themes */
+.dm-card-oct {
+  --p-oct: 11px;
+  --p-oct-in: 10px;
+  --oct-border: var(--border-strong);
+  position: relative;
+  isolation: isolate;
+  border-radius: 0 !important;
+  border: none !important;
+  background-color: var(--oct-border);
+  background-image: linear-gradient(180deg, var(--oct-border) 0%, var(--border-subtle) 100%);
+  clip-path: polygon(
+    var(--p-oct) 0%,
+    calc(100% - var(--p-oct)) 0%,
+    100% var(--p-oct),
+    100% calc(100% - var(--p-oct)),
+    calc(100% - var(--p-oct)) 100%,
+    var(--p-oct) 100%,
+    0% calc(100% - var(--p-oct)),
+    0% var(--p-oct)
+  );
+  box-shadow: none;
+}
+
+.dm-card-oct::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--bg-surface);
+  background-image: var(--surface-sheen);
+  box-shadow: var(--surface-shadow);
+  clip-path: polygon(
+    var(--p-oct-in) 0%,
+    calc(100% - var(--p-oct-in)) 0%,
+    100% var(--p-oct-in),
+    100% calc(100% - var(--p-oct-in)),
+    calc(100% - var(--p-oct-in)) 100%,
+    var(--p-oct-in) 100%,
+    0% calc(100% - var(--p-oct-in)),
+    0% var(--p-oct-in)
+  );
+}
+
+.dm-card-oct-active {
+  --oct-border: var(--accent-bronze);
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.motion-expo {
+  transition-property: transform, opacity;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bar-scale {
+  transform-origin: left center;
+  transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ==========================================================================
+   Medieval Lightweight Shapes (Zero blur overhead, crisp clip-path)
+   ========================================================================== */
+
+/* Octagonal beveled crest medallion for PortraitCrest */
+.medallion-oct {
+  --oct: 8px;
+  --oct-poly: polygon(
+    var(--oct) 0%,
+    calc(100% - var(--oct)) 0%,
+    100% var(--oct),
+    100% calc(100% - var(--oct)),
+    calc(100% - var(--oct)) 100%,
+    var(--oct) 100%,
+    0% calc(100% - var(--oct)),
+    0% var(--oct)
+  );
+  position: relative;
+  isolation: isolate;
+  background: var(--crest-ring);
+  clip-path: var(--oct-poly);
+}
+
+.medallion-oct::before {
+  content: "";
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  background: var(--crest-bg);
+  clip-path: var(--oct-poly);
+}
+
+/* Diamond rune pips (spell slots / death saves / charges) */
+.rune-pip {
+  transform: rotate(45deg);
+  border-radius: 2px;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, border-color 160ms ease;
+}
+
+.rune-pip:hover:not(:disabled) {
+  transform: rotate(45deg) scale(1.14);
+}
+
+/* Medieval Pennant / Banner Tag for Elemental Resistances & Damage Badges */
+.dmg-rune-chip {
+  --pennant-poly: polygon(
+    0% 0%,
+    calc(100% - 7px) 0%,
+    100% 50%,
+    calc(100% - 7px) 100%,
+    0% 100%,
+    4px 50%
+  );
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.16rem 0.72rem 0.16rem 0.62rem;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  background: oklch(0.820 0.062 var(--dmg-h, 72));
+  color: oklch(0.410 var(--dmg-c-l, 0.145) var(--dmg-h, 72));
+  clip-path: var(--pennant-poly);
+}
+
+.dmg-rune-chip::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  background: oklch(0.956 0.028 var(--dmg-h, 72));
+  clip-path: var(--pennant-poly);
+}
+
+html[data-theme="dark"] .dmg-rune-chip,
+html[data-theme="bloodborne"] .dmg-rune-chip,
+html[data-theme="bg3"] .dmg-rune-chip {
+  background: oklch(0.420 0.078 var(--dmg-h, 72));
+  color: oklch(0.845 var(--dmg-c-d, 0.140) var(--dmg-h, 72));
+}
+
+html[data-theme="dark"] .dmg-rune-chip::before,
+html[data-theme="bloodborne"] .dmg-rune-chip::before,
+html[data-theme="bg3"] .dmg-rune-chip::before {
+  background: oklch(0.242 0.044 var(--dmg-h, 72));
+}
+
+/* Inline colored damage/element icon tint */
+.dmg-icon-tint {
+  color: oklch(0.440 var(--dmg-c-l, 0.150) var(--dmg-h, 72));
+}
+
+html[data-theme="dark"] .dmg-icon-tint,
+html[data-theme="bloodborne"] .dmg-icon-tint,
+html[data-theme="bg3"] .dmg-icon-tint {
+  color: oklch(0.815 var(--dmg-c-d, 0.145) var(--dmg-h, 72));
+}
+
+/* Per-condition semantic tint pill (adapts across Light, Dark, Bloodborne & BG3) */
+.cond-tint-pill {
+  background-color: oklch(0.955 0.028 var(--cond-h, 302));
+  border-color: oklch(0.825 0.060 var(--cond-h, 302));
+  color: oklch(0.410 var(--cond-c-l, 0.145) var(--cond-h, 302));
+}
+
+html[data-theme="dark"] .cond-tint-pill,
+html[data-theme="bloodborne"] .cond-tint-pill,
+html[data-theme="bg3"] .cond-tint-pill {
+  background-color: oklch(0.235 0.048 var(--cond-h, 302));
+  border-color: oklch(0.415 0.078 var(--cond-h, 302));
+  color: oklch(0.840 var(--cond-c-d, 0.140) var(--cond-h, 302));
+}
+
+/* Medieval Pennant / Banner Tag for Live Character Statuses & Conditions */
+.status-pennant {
+  --pennant-poly: polygon(
+    0% 0%,
+    calc(100% - 7px) 0%,
+    100% 50%,
+    calc(100% - 7px) 100%,
+    0% 100%,
+    4px 50%
+  );
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.24rem 0.78rem 0.24rem 0.68rem;
+  border: none;
+  border-radius: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  background: var(--sp-border, var(--border-strong));
+  color: var(--sp-fg, var(--fg-primary));
+  clip-path: var(--pennant-poly);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms ease;
+}
+
+.status-pennant::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  background: var(--sp-bg, var(--bg-elevated));
+  clip-path: var(--pennant-poly);
+}
+
+.status-pennant:hover {
+  opacity: 0.92;
+}
+
+.status-pennant:active {
+  transform: scale(0.98);
+}
+
+.status-pennant-hp {
+  --sp-bg: var(--status-hp-soft);
+  --sp-border: var(--status-hp);
+  --sp-fg: var(--status-hp);
+}
+
+.status-pennant-warn {
+  --sp-bg: var(--status-warn-soft);
+  --sp-border: var(--status-warn);
+  --sp-fg: var(--status-warn);
+}
+
+.status-pennant-blight {
+  --sp-bg: var(--status-blight-soft);
+  --sp-border: var(--status-blight);
+  --sp-fg: var(--status-blight);
+}
+
+.status-pennant-danger {
+  --sp-bg: var(--status-danger-soft);
+  --sp-border: var(--status-danger);
+  --sp-fg: var(--status-danger);
+}
+
+.status-pennant-cond {
+  --sp-bg: oklch(0.955 0.028 var(--cond-h, 302));
+  --sp-border: oklch(0.800 0.068 var(--cond-h, 302));
+  --sp-fg: oklch(0.410 var(--cond-c-l, 0.145) var(--cond-h, 302));
+}
+
+html[data-theme="dark"] .status-pennant-cond,
+html[data-theme="bloodborne"] .status-pennant-cond,
+html[data-theme="bg3"] .status-pennant-cond {
+  --sp-bg: oklch(0.235 0.048 var(--cond-h, 302));
+  --sp-border: oklch(0.435 0.082 var(--cond-h, 302));
+  --sp-fg: oklch(0.845 var(--cond-c-d, 0.140) var(--cond-h, 302));
+}
+
+/* Soft rightward elemental wash for spells & elemental attacks */
+.elem-row-grad {
+  background-image: linear-gradient(
+    90deg,
+    transparent 26%,
+    oklch(0.88 0.060 var(--elem-h) / 0.18) 72%,
+    oklch(0.82 0.085 var(--elem-h) / 0.30) 100%
+  );
+}
+
+html[data-theme="dark"] .elem-row-grad,
+html[data-theme="bloodborne"] .elem-row-grad,
+html[data-theme="bg3"] .elem-row-grad {
+  background-image: linear-gradient(
+    90deg,
+    transparent 20%,
+    oklch(0.32 0.085 var(--elem-h) / 0.22) 70%,
+    oklch(0.42 0.125 var(--elem-h) / 0.34) 100%
+  );
+}
+
+/* ==========================================================================
+   BG3 Gently-Angled & Rounded Chamfer Plaque Buttons
+   Reduced chamfer depth (--ch: 7px) + multi-point curved tips & shoulders
+   ========================================================================== */
+.btn-chamfer {
+  --ch: 7px;
+  --btn-border: var(--border-strong);
+  --btn-ring: var(--bg-surface);
+  --btn-fill: var(--bg-elevated);
+  --chamfer-poly: polygon(
+    calc(var(--ch) + 2px) 0%,
+    calc(100% - var(--ch) - 2px) 0%,
+    calc(100% - var(--ch)) 2%,
+    calc(100% - var(--ch) * 0.72) 7%,
+    calc(100% - 1.2px) 39%,
+    100% 46%,
+    100% 54%,
+    calc(100% - 1.2px) 61%,
+    calc(100% - var(--ch) * 0.72) 93%,
+    calc(100% - var(--ch)) 98%,
+    calc(100% - var(--ch) - 2px) 100%,
+    calc(var(--ch) + 2px) 100%,
+    var(--ch) 98%,
+    calc(var(--ch) * 0.72) 93%,
+    1.2px 61%,
+    0% 54%,
+    0% 46%,
+    1.2px 39%,
+    calc(var(--ch) * 0.72) 7%,
+    var(--ch) 2%
+  );
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.52rem 1.1rem;
+  font-weight: 600;
+  color: var(--fg-primary);
+  background: var(--btn-border);
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+  clip-path: var(--chamfer-poly);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-chamfer::before {
+  content: "";
+  position: absolute;
+  inset: 1.5px;
+  z-index: -2;
+  background: var(--btn-ring);
+  clip-path: var(--chamfer-poly);
+}
+
+.btn-chamfer::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  background: var(--btn-fill);
+  clip-path: var(--chamfer-poly);
+}
+
+.btn-chamfer:hover:not(:disabled) {
+  --btn-fill: var(--bg-hover);
+  --btn-border: var(--accent-bronze);
+}
+
+.btn-chamfer:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-chamfer:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.btn-chamfer-primary {
+  --btn-border: var(--accent-bronze);
+  --btn-ring: var(--bg-surface);
+  --btn-fill: var(--accent-bronze);
+  color: var(--accent-ink);
+}
+
+.btn-chamfer-primary:hover:not(:disabled) {
+  --btn-fill: var(--accent-bronze-hover);
+  --btn-border: var(--accent-bronze-hover);
+}
+
+.btn-chamfer-danger {
+  --btn-border: var(--status-danger);
+  --btn-ring: var(--bg-surface);
+  --btn-fill: var(--status-danger-soft);
+  color: var(--status-danger);
+}
+
+.btn-chamfer-danger:hover:not(:disabled) {
+  --btn-fill: var(--status-danger-soft);
+  --btn-border: var(--status-danger);
+  opacity: 0.92;
+}
+
+.btn-chamfer-success {
+  --btn-border: var(--status-hp);
+  --btn-ring: var(--bg-surface);
+  --btn-fill: var(--status-hp-soft);
+  color: var(--status-hp);
+}
+
+.btn-chamfer-success:hover:not(:disabled) {
+  --btn-fill: var(--status-hp-soft);
+  --btn-border: var(--status-hp);
+  opacity: 0.92;
+}
+
+/* Elemental-tinted chamfer button & pill (driven by --dmg-h / --dmg-c-l / --dmg-c-d) */
+.btn-chamfer-elem {
+  --btn-border: oklch(0.620 var(--dmg-c-l, 0.145) var(--dmg-h, 32));
+  --btn-ring: var(--bg-surface);
+  --btn-fill: oklch(0.945 0.036 var(--dmg-h, 32));
+  color: oklch(0.395 var(--dmg-c-l, 0.155) var(--dmg-h, 32));
+}
+
+.btn-chamfer-elem:hover:not(:disabled) {
+  --btn-fill: oklch(0.915 0.048 var(--dmg-h, 32));
+  --btn-border: oklch(0.540 var(--dmg-c-l, 0.155) var(--dmg-h, 32));
+}
+
+html[data-theme="dark"] .btn-chamfer-elem,
+html[data-theme="bloodborne"] .btn-chamfer-elem,
+html[data-theme="bg3"] .btn-chamfer-elem {
+  --btn-border: oklch(0.560 var(--dmg-c-d, 0.145) var(--dmg-h, 32));
+  --btn-ring: var(--bg-surface);
+  --btn-fill: oklch(0.245 0.056 var(--dmg-h, 32));
+  color: oklch(0.845 var(--dmg-c-d, 0.145) var(--dmg-h, 32));
+}
+
+html[data-theme="dark"] .btn-chamfer-elem:hover:not(:disabled),
+html[data-theme="bloodborne"] .btn-chamfer-elem:hover:not(:disabled),
+html[data-theme="bg3"] .btn-chamfer-elem:hover:not(:disabled) {
+  --btn-fill: oklch(0.295 0.070 var(--dmg-h, 32));
+  --btn-border: oklch(0.660 var(--dmg-c-d, 0.150) var(--dmg-h, 32));
+}
+
+.elem-tint-pill {
+  background-color: oklch(0.948 0.032 var(--dmg-h, 32));
+  border-color: oklch(0.760 0.070 var(--dmg-h, 32));
+  color: oklch(0.405 var(--dmg-c-l, 0.150) var(--dmg-h, 32));
+}
+
+html[data-theme="dark"] .elem-tint-pill,
+html[data-theme="bloodborne"] .elem-tint-pill,
+html[data-theme="bg3"] .elem-tint-pill {
+  background-color: oklch(0.240 0.052 var(--dmg-h, 32));
+  border-color: oklch(0.485 0.088 var(--dmg-h, 32));
+  color: oklch(0.845 var(--dmg-c-d, 0.145) var(--dmg-h, 32));
+}
+
+.btn-chamfer-sm {
+  --ch: 5.5px;
+  padding: 0.34rem 0.82rem;
+}
+
+.btn-chamfer-stage {
+  --ch: 8px;
+  padding: 0.68rem 1.12rem;
+  font-size: 0.925rem;
+  line-height: 1.25;
+}
+
+@media (max-width: 767px), (hover: none) {
+  .book-chip-tip::after {
+    display: none;
+  }
+}
+.book-chip-tip {
+  position: relative;
+}
+
+.book-chip-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  padding: 0.34rem 0.62rem;
+  border-radius: 0.5rem;
+  background: var(--fg-primary);
+  color: var(--bg-surface);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 40;
+  box-shadow: 0 4px 12px oklch(0.15 0.01 255 / 0.18);
+  transition: opacity 140ms cubic-bezier(0.16, 1, 0.3, 1), transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.book-chip-tip:first-child::after {
+  left: 0;
+  transform: translateX(0) translateY(4px);
+}
+
+.book-chip-tip:last-child::after {
+  left: auto;
+  right: 0;
+  transform: translateX(0) translateY(4px);
+}
+
+.book-chip-tip:hover::after,
+.book-chip-tip:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.book-chip-tip:first-child:hover::after,
+.book-chip-tip:first-child:focus-visible::after,
+.book-chip-tip:last-child:hover::after,
+.book-chip-tip:last-child:focus-visible::after {
+  opacity: 1;
+  transform: translateX(0) translateY(0);
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+  background: var(--bg-surface);
+  background-image: var(--surface-sheen);
+  color: var(--fg-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  padding: 0;
+  max-height: min(88vh, 820px);
+  box-shadow: var(--surface-shadow);
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: oklch(0.12 0.01 255 / 0.52);
+  backdrop-filter: blur(2px);
+}
+
+/* Automatic 2-Column Landscape Cockpit for Mobile Combat Mode */
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
+  .combat-landscape-compact-wrap {
+    padding-top: 0.5rem !important;
+    padding-bottom: 2rem !important;
+  }
+  .combat-landscape-header {
+    padding: 0.5rem 0.75rem !important;
+  }
+  .combat-landscape-hide {
+    display: none !important;
+  }
+  .combat-landscape-show {
+    display: block !important;
+  }
+  .combat-landscape-grid {
+    display: grid !important;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) !important;
+    gap: 0.75rem !important;
+    margin-top: 0.65rem !important;
+    align-items: start !important;
+  }
+  .combat-landscape-col-vitals {
+    display: block !important;
+    grid-column: 1 !important;
+    grid-row: 1 / span 2 !important;
+    min-width: 0 !important;
+  }
+  .combat-landscape-col-main {
+    display: block !important;
+    grid-column: 2 !important;
+    min-width: 0 !important;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: oklch(0.998 0.001 250);
+    background-image: none;
+    color: oklch(0.175 0.008 255);
+  }
+  .no-print {
+    display: none !important;
+  }
+}
