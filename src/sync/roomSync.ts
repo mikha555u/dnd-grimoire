@@ -1,7 +1,19 @@
-import type { CharacterSheet } from '../types/dnd';
+import type { CharacterSheet, MonsterTemplate } from '../types/dnd';
+import type { DmCombatState, DmEncounterPreset, DmNotePage, DmSessionMeta } from '../components/dm/dmTypes';
 
 export type RoomRole = 'dm' | 'player';
 export type RoomStatus = 'offline' | 'connecting' | 'connected' | 'reconnecting' | 'error';
+
+export interface DmSyncPayload {
+  notePages?: DmNotePage[];
+  encounters?: DmEncounterPreset[];
+  customMonsters?: MonsterTemplate[];
+  combat?: DmCombatState;
+  sessionMeta?: DmSessionMeta;
+  seatedIds?: string[] | null;
+  updatedAt: number;
+  updatedBy: string;
+}
 
 export interface RemoteLogEntry {
   id: string;
@@ -25,6 +37,7 @@ export interface RoomSnapshot {
     createdAt: number;
     hostId: string;
     updatedAt: number;
+    dmPinHash?: string;
   };
   heroes?: Record<string, RemoteHeroRecord>;
   logs?: Record<string, RemoteLogEntry>;
@@ -99,7 +112,7 @@ export function saveFirebaseDbUrl(url: string): string {
   return normalized;
 }
 
-export function saveLastRoomSession(session: { code: string; role: RoomRole } | null): void {
+export function saveLastRoomSession(session: { code: string; role: RoomRole; dmPin?: string } | null): void {
   try {
     if (session) {
       localStorage.setItem(LAST_ROOM_STORAGE_KEY, JSON.stringify(session));
@@ -111,18 +124,54 @@ export function saveLastRoomSession(session: { code: string; role: RoomRole } | 
   }
 }
 
-export function loadLastRoomSession(): { code: string; role: RoomRole } | null {
+export function loadLastRoomSession(): { code: string; role: RoomRole; dmPin?: string } | null {
   try {
     const raw = localStorage.getItem(LAST_ROOM_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (typeof parsed?.code === 'string' && (parsed?.role === 'dm' || parsed?.role === 'player')) {
-      return { code: normalizeRoomCode(parsed.code), role: parsed.role };
+      return {
+        code: normalizeRoomCode(parsed.code),
+        role: parsed.role,
+        dmPin: typeof parsed?.dmPin === 'string' ? parsed.dmPin : undefined
+      };
     }
     return null;
   } catch {
     return null;
   }
+}
+
+export function normalizeDmPin(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, 6);
+}
+
+export function generateDmPin(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+export async function hashDmPin(roomCode: string, pin: string): Promise<string> {
+  const input = `grimoire-dm:${normalizeRoomCode(roomCode)}:${normalizeDmPin(pin)}`;
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .slice(0, 24);
+    }
+  } catch {
+    // fallback below for non-secure contexts
+  }
+  // Deterministic 64-bit FNV-1a hex fallback
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
 }
 
 export function normalizeRoomCode(raw: string): string {
@@ -283,6 +332,7 @@ export interface RoomSyncCallbacks {
   onRemoteHero: (record: RemoteHeroRecord) => void;
   onRemoteHeroIds: (heroIds: string[]) => void;
   onRemoteLog: (entry: RemoteLogEntry) => void;
+  onRemoteDmState?: (payload: DmSyncPayload) => void;
 }
 
 /**
@@ -295,8 +345,11 @@ export class FirebaseRoomClient {
   private readonly callbacks: RoomSyncCallbacks;
 
   private eventSource: EventSource | null = null;
+  private dmEventSource: EventSource | null = null;
+  private dmChannelKey: string | null = null;
   private closed = false;
   private reconnectTimer: number | null = null;
+  private dmReconnectTimer: number | null = null;
   private roomCache: RoomSnapshot = {};
   private lastPushedSheets = new Map<string, CharacterSheet>();
   private seenLogIds = new Set<string>();
@@ -325,6 +378,11 @@ export class FirebaseRoomClient {
     return `${this.dbUrl}/rooms/${encodeURIComponent(this.code)}${cleanSub}.json`;
   }
 
+  private dmStateUrl(): string | null {
+    if (!this.dmChannelKey) return null;
+    return `${this.dbUrl}/rooms/${encodeURIComponent(this.dmChannelKey)}/dmState.json`;
+  }
+
   async checkRoomExists(): Promise<RoomSnapshot | null> {
     const res = await fetch(this.roomUrl(), { method: 'GET' });
     if (!res.ok) {
@@ -334,7 +392,11 @@ export class FirebaseRoomClient {
     return data && typeof data === 'object' ? data : null;
   }
 
-  async createRoom(initialHeroes: CharacterSheet[]): Promise<void> {
+  async createRoom(
+    initialHeroes: CharacterSheet[],
+    dmPinHash: string,
+    initialDmState?: Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'>
+  ): Promise<void> {
     const now = Date.now();
     const heroesMap: Record<string, RemoteHeroRecord> = {};
     for (const hero of initialHeroes) {
@@ -357,7 +419,8 @@ export class FirebaseRoomClient {
         code: this.code,
         createdAt: now,
         hostId: this.deviceId,
-        updatedAt: now
+        updatedAt: now,
+        dmPinHash
       },
       heroes: heroesMap
     };
@@ -372,6 +435,75 @@ export class FirebaseRoomClient {
     }
     this.roomCache = payload;
     this.callbacks.onRemoteHeroIds(Object.keys(heroesMap));
+
+    this.dmChannelKey = `${this.code}_dm_${dmPinHash.slice(0, 12)}`;
+    if (initialDmState) {
+      await this.pushDmState(initialDmState);
+    }
+  }
+
+  enableDmChannel(dmPinHash: string): void {
+    this.dmChannelKey = `${this.code}_dm_${dmPinHash.slice(0, 12)}`;
+    this.openDmEventSource();
+  }
+
+  async pushDmState(partial: Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'>): Promise<void> {
+    const url = this.dmStateUrl();
+    if (this.closed || !url) return;
+    const payload: DmSyncPayload = {
+      ...partial,
+      updatedAt: Date.now(),
+      updatedBy: this.deviceId
+    };
+    await fetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  }
+
+  private openDmEventSource(): void {
+    const url = this.dmStateUrl();
+    if (this.closed || !url) return;
+    if (this.dmEventSource) {
+      this.dmEventSource.close();
+      this.dmEventSource = null;
+    }
+
+    try {
+      const es = new EventSource(url);
+      this.dmEventSource = es;
+
+      const handleDmEvt = (evt: Event) => {
+        try {
+          const parsed = JSON.parse((evt as MessageEvent).data) as { path: string; data: unknown };
+          if (!parsed || !parsed.data || typeof parsed.data !== 'object') return;
+          const payload = parsed.data as DmSyncPayload;
+          if (payload.updatedBy === this.deviceId) return;
+          this.callbacks.onRemoteDmState?.(payload);
+        } catch {
+          // ignore malformed event
+        }
+      };
+
+      es.addEventListener('put', handleDmEvt);
+      es.addEventListener('patch', handleDmEvt);
+
+      es.onerror = () => {
+        if (this.closed) return;
+        es.close();
+        this.dmEventSource = null;
+        if (this.dmReconnectTimer !== null) {
+          window.clearTimeout(this.dmReconnectTimer);
+        }
+        this.dmReconnectTimer = window.setTimeout(() => {
+          this.dmReconnectTimer = null;
+          this.openDmEventSource();
+        }, 3000);
+      };
+    } catch {
+      // ignore
+    }
   }
 
   startStream(): void {
@@ -386,6 +518,9 @@ export class FirebaseRoomClient {
     }
 
     this.openEventSource();
+    if (this.dmChannelKey) {
+      this.openDmEventSource();
+    }
   }
 
   private openEventSource(): void {
@@ -461,6 +596,9 @@ export class FirebaseRoomClient {
     }
     if (!this.eventSource || this.eventSource.readyState === EventSource.CLOSED) {
       this.openEventSource();
+    }
+    if (this.dmChannelKey && (!this.dmEventSource || this.dmEventSource.readyState === EventSource.CLOSED)) {
+      this.openDmEventSource();
     }
   }
 
@@ -675,9 +813,17 @@ export class FirebaseRoomClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    if (this.dmReconnectTimer !== null) {
+      window.clearTimeout(this.dmReconnectTimer);
+      this.dmReconnectTimer = null;
+    }
     if (this.eventSource) {
       this.eventSource.close();
       this.eventSource = null;
+    }
+    if (this.dmEventSource) {
+      this.dmEventSource.close();
+      this.dmEventSource = null;
     }
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);

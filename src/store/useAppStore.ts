@@ -4,19 +4,37 @@ import { createStarterParty, db, notifyTabsSync } from '../db/storage';
 import { createFreshWizardDraft, rollFormula, type WizardDraft } from '../engine/rules';
 import {
   FirebaseRoomClient,
+  generateDmPin,
   generateRoomCode,
   getSavedFirebaseDbUrl,
+  hashDmPin,
   isValidFirebaseDbUrl,
   mergeRemoteHero,
+  normalizeDmPin,
   normalizeRoomCode,
   readRoomParamsFromLocation,
   saveFirebaseDbUrl,
   saveLastRoomSession,
+  type DmSyncPayload,
   type RemoteHeroRecord,
   type RemoteLogEntry,
   type RoomRole,
   type RoomStatus
 } from '../sync/roomSync';
+import {
+  loadCustomMonsters,
+  loadDmCombatState,
+  loadDmEncounters,
+  loadDmNotes,
+  loadDmSessionMeta,
+  loadSeatedHeroIds,
+  saveCustomMonsters,
+  saveDmCombatState,
+  saveDmEncounters,
+  saveDmNotes,
+  saveDmSessionMeta,
+  saveSeatedHeroIds
+} from '../components/dm/dmTypes';
 
 export type AppView = 'library' | 'wizard' | 'sheet' | 'dm-table';
 export type AppTheme = 'light' | 'dark' | 'bloodborne' | 'bg3';
@@ -61,11 +79,13 @@ interface AppState {
   roomDbUrl: string;
   roomCode: string | null;
   roomRole: RoomRole | null;
+  roomDmPin: string | null;
   roomStatus: RoomStatus;
   roomError: string | null;
   roomHeroIds: string[];
   roomModalOpen: boolean;
   pendingJoinCode: string | null;
+  dmSyncRevision: number;
 
   init: () => Promise<void>;
   reloadCharacters: () => Promise<void>;
@@ -75,10 +95,12 @@ interface AppState {
 
   setRoomModalOpen: (open: boolean) => void;
   setRoomDbUrl: (url: string) => void;
-  createRoom: (heroIdsToShare?: string[]) => Promise<boolean>;
-  joinRoom: (code: string, role?: RoomRole) => Promise<boolean>;
+  createRoom: (dmPin?: string, heroIdsToShare?: string[]) => Promise<boolean>;
+  joinRoom: (code: string, role?: RoomRole, dmPin?: string) => Promise<boolean>;
+  elevateToDm: (dmPin: string) => Promise<boolean>;
   leaveRoom: () => void;
   pushHeroToRoom: (heroId: string) => Promise<void>;
+  pushDmState: (partial: Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'>) => void;
 
   startNewWizard: () => void;
   updateWizardDraft: (patch: Partial<WizardDraft>) => void;
@@ -124,6 +146,41 @@ const applyThemeToDocument = (t: AppTheme) => {
 
 let activeRoomClient: FirebaseRoomClient | null = null;
 const localFieldTimestamps = new Map<string, Record<string, number>>();
+let dmPushTimer: number | null = null;
+let pendingDmPatch: Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'> = {};
+
+function readLocalDmSnapshot(): Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'> {
+  const meta = loadDmSessionMeta();
+  return {
+    notePages: loadDmNotes(meta.scratchpad),
+    encounters: loadDmEncounters(),
+    customMonsters: loadCustomMonsters(),
+    combat: loadDmCombatState(),
+    sessionMeta: meta,
+    seatedIds: loadSeatedHeroIds()
+  };
+}
+
+function applyRemoteDmPayloadToStorage(payload: DmSyncPayload): void {
+  if (Array.isArray(payload.notePages) && payload.notePages.length > 0) {
+    saveDmNotes(payload.notePages);
+  }
+  if (Array.isArray(payload.encounters)) {
+    saveDmEncounters(payload.encounters);
+  }
+  if (Array.isArray(payload.customMonsters)) {
+    saveCustomMonsters(payload.customMonsters);
+  }
+  if (payload.combat && Array.isArray(payload.combat.combatants)) {
+    saveDmCombatState(payload.combat);
+  }
+  if (payload.sessionMeta && typeof payload.sessionMeta === 'object') {
+    saveDmSessionMeta(payload.sessionMeta);
+  }
+  if (Array.isArray(payload.seatedIds)) {
+    saveSeatedHeroIds(payload.seatedIds);
+  }
+}
 
 const safeGetTheme = (): AppTheme => {
   try {
@@ -220,11 +277,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   roomDbUrl: getSavedFirebaseDbUrl(),
   roomCode: null,
   roomRole: null,
+  roomDmPin: null,
   roomStatus: 'offline',
   roomError: null,
   roomHeroIds: [],
   roomModalOpen: false,
   pendingJoinCode: null,
+  dmSyncRevision: 0,
 
   init: async () => {
     try {
@@ -296,7 +355,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
 
-  setView: (view) => set({ view }),
+  setView: (view) => {
+    const { roomCode, roomRole } = get();
+    if (view === 'dm-table' && roomCode && roomRole === 'player') {
+      set({ view: 'library' });
+      return;
+    }
+    set({ view });
+  },
 
   setTheme: (next) => {
     applyThemeToDocument(next);
@@ -319,12 +385,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ roomDbUrl: saved, roomError: null });
   },
 
-  createRoom: async (heroIdsToShare) => {
+  createRoom: async (rawPin, heroIdsToShare) => {
     const dbUrl = get().roomDbUrl;
     if (!isValidFirebaseDbUrl(dbUrl)) {
       set({
         roomError: 'Укажите корректный URL Firebase Realtime Database (https://...firebasedatabase.app).'
       });
+      return false;
+    }
+
+    const pin = normalizeDmPin(rawPin || '') || generateDmPin();
+    if (pin.length < 4) {
+      set({ roomError: 'ПИН-код Мастера должен содержать от 4 до 6 цифр.' });
       return false;
     }
 
@@ -334,7 +406,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     const code = generateRoomCode(5);
-    set({ roomStatus: 'connecting', roomError: null, roomCode: code, roomRole: 'dm' });
+    const pinHash = await hashDmPin(code, pin);
+    set({ roomStatus: 'connecting', roomError: null, roomCode: code, roomRole: 'dm', roomDmPin: pin });
 
     const allChars = get().characters;
     const initialHeroes =
@@ -371,14 +444,18 @@ export const useAppStore = create<AppState>((set, get) => ({
             ...s.tableLog.filter((x) => x.id !== entry.id)
           ].slice(0, 40)
         }));
+      },
+      onRemoteDmState: (payload: DmSyncPayload) => {
+        applyRemoteDmPayloadToStorage(payload);
+        set((s) => ({ dmSyncRevision: s.dmSyncRevision + 1 }));
       }
     });
 
     try {
-      await client.createRoom(initialHeroes);
+      await client.createRoom(initialHeroes, pinHash, readLocalDmSnapshot());
       activeRoomClient = client;
       client.startStream();
-      saveLastRoomSession({ code, role: 'dm' });
+      saveLastRoomSession({ code, role: 'dm', dmPin: pin });
       get().pushTableLog('Комната', `Создан онлайн-стол ${code} (героев: ${initialHeroes.length})`);
       return true;
     } catch (err: unknown) {
@@ -387,15 +464,17 @@ export const useAppStore = create<AppState>((set, get) => ({
         roomStatus: 'error',
         roomCode: null,
         roomRole: null,
+        roomDmPin: null,
         roomError: err instanceof Error ? err.message : 'Не удалось создать комнату'
       });
       return false;
     }
   },
 
-  joinRoom: async (rawCode, role = 'player') => {
+  joinRoom: async (rawCode, role = 'player', rawPin) => {
     const dbUrl = get().roomDbUrl;
     const code = normalizeRoomCode(rawCode);
+    const pin = normalizeDmPin(rawPin || '');
     if (!isValidFirebaseDbUrl(dbUrl)) {
       set({
         roomError: 'Укажите URL Firebase Realtime Database (или откройте полную ссылку-приглашение от Мастера).'
@@ -404,6 +483,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (code.length < 4) {
       set({ roomError: 'Введите код комнаты (4–8 символов).' });
+      return false;
+    }
+    if (role === 'dm' && pin.length < 4) {
+      set({ roomError: 'Для входа как Мастер введите ПИН-код (4–6 цифр).' });
       return false;
     }
 
@@ -443,6 +526,10 @@ export const useAppStore = create<AppState>((set, get) => ({
             ...s.tableLog.filter((x) => x.id !== entry.id)
           ].slice(0, 40)
         }));
+      },
+      onRemoteDmState: (payload: DmSyncPayload) => {
+        applyRemoteDmPayloadToStorage(payload);
+        set((s) => ({ dmSyncRevision: s.dmSyncRevision + 1 }));
       }
     });
 
@@ -454,13 +541,51 @@ export const useAppStore = create<AppState>((set, get) => ({
           roomStatus: 'offline',
           roomCode: null,
           roomRole: null,
+          roomDmPin: null,
           roomError: `Комната ${code} не найдена. Проверьте код у Мастера.`
         });
         return false;
       }
+
+      let verifiedDmHash: string | null = null;
+      if (role === 'dm') {
+        const expectedHash = existing.meta?.dmPinHash;
+        if (!expectedHash) {
+          client.disconnect();
+          set({
+            roomStatus: 'offline',
+            roomCode: null,
+            roomRole: null,
+            roomDmPin: null,
+            roomError: 'Эта комната создана без ПИН-кода Мастера. Создайте новую комнату с ПИН-кодом.'
+          });
+          return false;
+        }
+        const candidateHash = await hashDmPin(code, pin);
+        if (candidateHash !== expectedHash) {
+          client.disconnect();
+          set({
+            roomStatus: 'offline',
+            roomCode: null,
+            roomRole: null,
+            roomDmPin: null,
+            roomError: 'Неверный ПИН-код Мастера.'
+          });
+          return false;
+        }
+        verifiedDmHash = candidateHash;
+      }
+
       activeRoomClient = client;
+      if (verifiedDmHash) {
+        client.enableDmChannel(verifiedDmHash);
+      }
       client.startStream();
-      saveLastRoomSession({ code, role });
+      saveLastRoomSession({ code, role, dmPin: role === 'dm' ? pin : undefined });
+      set((s) => ({
+        roomDmPin: role === 'dm' ? pin : null,
+        view: role === 'player' && s.view === 'dm-table' ? 'library' : s.view
+      }));
       get().pushTableLog('Комната', `Подключение к столу ${code} (${role === 'dm' ? 'Мастер' : 'Игрок'})`);
       return true;
     } catch (err: unknown) {
@@ -469,14 +594,51 @@ export const useAppStore = create<AppState>((set, get) => ({
         roomStatus: 'error',
         roomCode: null,
         roomRole: null,
+        roomDmPin: null,
         roomError: err instanceof Error ? err.message : 'Ошибка подключения к комнате'
       });
       return false;
     }
   },
 
+  elevateToDm: async (rawPin) => {
+    const { roomCode } = get();
+    if (!roomCode || !activeRoomClient) return false;
+    const pin = normalizeDmPin(rawPin);
+    if (pin.length < 4) {
+      set({ roomError: 'Введите ПИН-код Мастера (4–6 цифр).' });
+      return false;
+    }
+    try {
+      const existing = await activeRoomClient.checkRoomExists();
+      const expectedHash = existing?.meta?.dmPinHash;
+      if (!expectedHash) {
+        set({ roomError: 'В этой комнате не задан ПИН-код Мастера.' });
+        return false;
+      }
+      const candidateHash = await hashDmPin(roomCode, pin);
+      if (candidateHash !== expectedHash) {
+        set({ roomError: 'Неверный ПИН-код Мастера.' });
+        return false;
+      }
+      activeRoomClient.enableDmChannel(candidateHash);
+      saveLastRoomSession({ code: roomCode, role: 'dm', dmPin: pin });
+      set({ roomRole: 'dm', roomDmPin: pin, roomError: null });
+      get().pushTableLog('Комната', 'Устройство авторизовано как Мастер (синхронизация заметок, сцен и боя активна)');
+      return true;
+    } catch (err: unknown) {
+      set({ roomError: err instanceof Error ? err.message : 'Ошибка проверки ПИН-кода' });
+      return false;
+    }
+  },
+
   leaveRoom: () => {
     const prevCode = get().roomCode;
+    if (dmPushTimer !== null) {
+      window.clearTimeout(dmPushTimer);
+      dmPushTimer = null;
+    }
+    pendingDmPatch = {};
     if (activeRoomClient) {
       activeRoomClient.disconnect();
       activeRoomClient = null;
@@ -485,6 +647,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       roomCode: null,
       roomRole: null,
+      roomDmPin: null,
       roomStatus: 'offline',
       roomError: null,
       roomHeroIds: []
@@ -508,6 +671,20 @@ export const useAppStore = create<AppState>((set, get) => ({
         roomError: err instanceof Error ? err.message : 'Не удалось отправить героя в комнату'
       });
     }
+  },
+
+  pushDmState: (partial) => {
+    if (!activeRoomClient || get().roomRole !== 'dm') return;
+    pendingDmPatch = { ...pendingDmPatch, ...partial };
+    if (dmPushTimer !== null) {
+      window.clearTimeout(dmPushTimer);
+    }
+    dmPushTimer = window.setTimeout(() => {
+      dmPushTimer = null;
+      const toSend = pendingDmPatch;
+      pendingDmPatch = {};
+      activeRoomClient?.pushDmState(toSend).catch(() => {});
+    }, 250);
   },
 
   startNewWizard: () => {

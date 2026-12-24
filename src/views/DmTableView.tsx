@@ -80,7 +80,9 @@ export const DmTableView: React.FC = () => {
     roomRole,
     roomStatus,
     roomHeroIds,
-    setRoomModalOpen
+    setRoomModalOpen,
+    dmSyncRevision,
+    pushDmState
   } = useAppStore();
 
   // Synchronized view across all party cards simultaneously
@@ -151,6 +153,24 @@ export const DmTableView: React.FC = () => {
   const [inspectedMonsterCombatantId, setInspectedMonsterCombatantId] = useState<string | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
+  const applyingRemoteDmRef = useRef<boolean>(false);
+
+  // Reload local DM state whenever another DM device (e.g. PC <-> Tablet) syncs updates
+  useEffect(() => {
+    if (dmSyncRevision === 0) return;
+    applyingRemoteDmRef.current = true;
+    const nextMeta = loadDmSessionMeta();
+    setSessionMeta(nextMeta);
+    setNotePages(loadDmNotes(nextMeta.scratchpad));
+    setEncounters(loadDmEncounters());
+    setCustomMonsters(loadCustomMonsters());
+    setCombat(loadDmCombatState());
+    setSeatedIds(loadSeatedHeroIds());
+    const t = window.setTimeout(() => {
+      applyingRemoteDmRef.current = false;
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [dmSyncRevision]);
 
   // Auto-seat heroes that join the active DM room from player phones
   useEffect(() => {
@@ -167,15 +187,22 @@ export const DmTableView: React.FC = () => {
 
   useEffect(() => {
     saveDmCombatState(combat);
-  }, [combat]);
+    if (!applyingRemoteDmRef.current) {
+      pushDmState({ combat });
+    }
+  }, [combat, pushDmState]);
 
   useEffect(() => {
     saveDmSessionMeta(sessionMeta);
-  }, [sessionMeta]);
+    if (!applyingRemoteDmRef.current) {
+      pushDmState({ sessionMeta });
+    }
+  }, [sessionMeta, pushDmState]);
 
   const handleChangeNotes = (next: DmNotePage[]) => {
     setNotePages(next);
     saveDmNotes(next);
+    pushDmState({ notePages: next });
   };
 
   const allMonsters = useMemo(() => [...customMonsters, ...monsters], [customMonsters, monsters]);
@@ -183,6 +210,7 @@ export const DmTableView: React.FC = () => {
   const handleSaveEncounters = (next: DmEncounterPreset[]) => {
     setEncounters(next);
     saveDmEncounters(next);
+    pushDmState({ encounters: next });
   };
 
   const handleNextTurn = () => {
@@ -283,6 +311,7 @@ export const DmTableView: React.FC = () => {
   const updateSeatedIds = (next: string[]) => {
     setSeatedIds(next);
     saveSeatedHeroIds(next);
+    pushDmState({ seatedIds: next });
   };
 
   const toggleHeroSeated = (heroId: string) => {
@@ -472,6 +501,7 @@ export const DmTableView: React.FC = () => {
     const next = [monster, ...customMonsters];
     setCustomMonsters(next);
     saveCustomMonsters(next);
+    pushDmState({ customMonsters: next });
     pushTableLog('Бестиарий', `создан свой монстр «${monster.nameRu}» (ПО ${monster.cr}, КД ${monster.ac}, ХП ${monster.hp})`);
     if (addToCombatNow) {
       const colorIdx = combat.combatants.filter((c) => c.kind !== 'hero').length;

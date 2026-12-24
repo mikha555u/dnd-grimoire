@@ -25,9 +25,12 @@ export const App: React.FC = () => {
     activeCharacterId,
     startNewWizard,
     roomCode,
+    roomRole,
     roomStatus,
     setRoomModalOpen
   } = useAppStore();
+
+  const isPlayerLocked = Boolean(roomCode && roomRole === 'player');
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
@@ -150,16 +153,18 @@ export const App: React.FC = () => {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setView('dm-table')}
-              className={`btn-chamfer btn-chamfer-sm text-xs whitespace-nowrap ${
-                view === 'dm-table' ? 'btn-chamfer-primary' : ''
-              }`}
-            >
-              <Icon name="users" className="w-3.5 h-3.5" />
-              Стол Мастера
-            </button>
+            {!isPlayerLocked && (
+              <button
+                type="button"
+                onClick={() => setView('dm-table')}
+                className={`btn-chamfer btn-chamfer-sm text-xs whitespace-nowrap ${
+                  view === 'dm-table' ? 'btn-chamfer-primary' : ''
+                }`}
+              >
+                <Icon name="users" className="w-3.5 h-3.5" />
+                Стол Мастера
+              </button>
+            )}
           </nav>
 
           {/* RIGHT CONTROLS: Mobile Active Section + Burger Trigger (< md) & Theme Toggle */}
@@ -361,24 +366,26 @@ export const App: React.FC = () => {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setView('dm-table');
-                  setMobileMenuOpen(false);
-                }}
-                className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 text-xs cursor-pointer ${
-                  view === 'dm-table'
-                    ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)] font-bold'
-                    : 'bg-[var(--bg-canvas)] text-[var(--fg-primary)] border-[var(--border-subtle)] font-semibold'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon name="users" className="w-4 h-4 shrink-0 opacity-80" />
-                  <span>Стол Мастера</span>
-                </span>
-                <span className="text-[11px] opacity-75">Группа</span>
-              </button>
+              {!isPlayerLocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView('dm-table');
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 text-xs cursor-pointer ${
+                    view === 'dm-table'
+                      ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)] font-bold'
+                      : 'bg-[var(--bg-canvas)] text-[var(--fg-primary)] border-[var(--border-subtle)] font-semibold'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon name="users" className="w-4 h-4 shrink-0 opacity-80" />
+                    <span>Стол Мастера</span>
+                  </span>
+                  <span className="text-[11px] opacity-75">Группа</span>
+                </button>
+              )}
             </nav>
           </>
         )}
@@ -400,7 +407,7 @@ export const App: React.FC = () => {
             {view === 'library' && <LibraryView />}
             {view === 'wizard' && <CharacterWizardView />}
             {view === 'sheet' && <CharacterSheetView />}
-            {view === 'dm-table' && <DmTableView />}
+            {view === 'dm-table' && !isPlayerLocked && <DmTableView />}
           </>
         )}
       </main>

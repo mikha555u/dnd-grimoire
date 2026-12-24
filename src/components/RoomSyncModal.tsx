@@ -5,8 +5,10 @@ import { Icon } from './Icons';
 import { QrCodeSvg } from './QrCodeSvg';
 import {
   buildRoomInviteUrl,
+  generateDmPin,
   isValidFirebaseDbUrl,
   loadLastRoomSession,
+  normalizeDmPin,
   normalizeRoomCode
 } from '../sync/roomSync';
 
@@ -18,12 +20,14 @@ export const RoomSyncModal: React.FC = () => {
     setRoomDbUrl,
     roomCode,
     roomRole,
+    roomDmPin,
     roomStatus,
     roomError,
     roomHeroIds,
     pendingJoinCode,
     createRoom,
     joinRoom,
+    elevateToDm,
     leaveRoom,
     pushHeroToRoom,
     characters,
@@ -33,9 +37,14 @@ export const RoomSyncModal: React.FC = () => {
 
   const [tab, setTab] = useState<'join' | 'host'>('host');
   const [codeInput, setCodeInput] = useState('');
+  const [hostPinInput, setHostPinInput] = useState(() => generateDmPin());
+  const [joinAsDm, setJoinAsDm] = useState(false);
+  const [joinPinInput, setJoinPinInput] = useState('');
+  const [elevateOpen, setElevateOpen] = useState(false);
+  const [elevatePinInput, setElevatePinInput] = useState('');
   const [dbUrlDraft, setDbUrlDraft] = useState(roomDbUrl);
   const [dbConfigOpen, setDbConfigOpen] = useState(!isValidFirebaseDbUrl(roomDbUrl));
-  const [copiedKey, setCopiedKey] = useState<'link' | 'code' | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'link' | 'code' | 'pin' | null>(null);
   const [busy, setBusy] = useState(false);
 
   const lastSession = useMemo(() => loadLastRoomSession(), [roomModalOpen, roomCode]);
@@ -81,7 +90,7 @@ export const RoomSyncModal: React.FC = () => {
   const handleCreateRoom = async () => {
     setBusy(true);
     try {
-      await createRoom();
+      await createRoom(hostPinInput);
     } finally {
       setBusy(false);
     }
@@ -91,18 +100,31 @@ export const RoomSyncModal: React.FC = () => {
     if (e) e.preventDefault();
     setBusy(true);
     try {
-      await joinRoom(codeInput, 'player');
+      await joinRoom(codeInput, joinAsDm ? 'dm' : 'player', joinAsDm ? joinPinInput : undefined);
     } finally {
       setBusy(false);
     }
   };
 
-  const handleCopy = async (text: string, key: 'link' | 'code') => {
+  const handleElevateToDm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const ok = await elevateToDm(elevatePinInput);
+      if (ok) {
+        setElevateOpen(false);
+        setElevatePinInput('');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopy = async (text: string, key: 'link' | 'code' | 'pin') => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
     } catch {
-      // Fallback for restricted clipboards
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -133,7 +155,7 @@ export const RoomSyncModal: React.FC = () => {
       open={roomModalOpen}
       onClose={() => setRoomModalOpen(false)}
       title="Онлайн-комната стола"
-      subtitle="Живая двусторонняя синхронизация Стола Мастера и листов игроков на телефонах"
+      subtitle="Живая синхронизация Стола Мастера (ПК / планшет) и листов игроков на телефонах"
       maxWidthClass="max-w-xl"
     >
       <div className="space-y-6">
@@ -172,16 +194,35 @@ export const RoomSyncModal: React.FC = () => {
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
               {inviteUrl && <QrCodeSvg value={inviteUrl} size={160} className="shrink-0" />}
               <div className="flex-1 min-w-0 w-full space-y-3 text-center sm:text-left">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-                    Код комнаты
+                <div className="flex flex-wrap items-end justify-center sm:justify-start gap-x-6 gap-y-2">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                      Код комнаты
+                    </div>
+                    <div className="mt-1 font-mono text-3xl font-bold tracking-[0.2em] text-[var(--fg-primary)] tabular">
+                      {roomCode}
+                    </div>
                   </div>
-                  <div className="mt-1 font-mono text-3xl font-bold tracking-[0.2em] text-[var(--fg-primary)] tabular">
-                    {roomCode}
-                  </div>
+                  {roomRole === 'dm' && roomDmPin && (
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-bronze)]">
+                        ПИН Мастера
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(roomDmPin, 'pin')}
+                        title="Скопировать ПИН Мастера для входа с планшета"
+                        className="mt-1 font-mono text-2xl font-bold tracking-[0.18em] text-[var(--fg-primary)] hover:text-[var(--accent-bronze)] tabular cursor-pointer"
+                      >
+                        {copiedKey === 'pin' ? 'Скопир.' : roomDmPin}
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <p className="text-xs text-[var(--fg-secondary)] leading-relaxed">
-                  Игроки сканируют QR-код камерой телефона или открывают ссылку. Изменения ХП, ячеек, концентрации, состояний, монет и рюкзака обновляются в обе стороны.
+                  {roomRole === 'dm'
+                    ? 'Игроки по QR/ссылке видят только свои листы (Стол Мастера скрыт). Чтобы открыть свой Стол Мастера на планшете (с заметками, сценами, боссами и боем), введи ПИН Мастера.'
+                    : 'Ты подключён как Игрок. Изменения ХП, ячеек, концентрации, состояний, монет и рюкзака синхронизируются со Столом Мастера.'}
                 </p>
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
                   <button
@@ -202,6 +243,55 @@ export const RoomSyncModal: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Player -> DM Elevation (for DM opening invite link on a Tablet!) */}
+            {roomRole === 'player' && (
+              <div className="pt-4 border-t border-[var(--border-subtle)]">
+                {!elevateOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => setElevateOpen(true)}
+                    className="text-xs font-semibold text-[var(--fg-secondary)] hover:text-[var(--accent-bronze)] underline underline-offset-4 cursor-pointer"
+                  >
+                    Я Мастер — войти на этом устройстве по ПИН-коду
+                  </button>
+                ) : (
+                  <form onSubmit={handleElevateToDm} className="space-y-2.5">
+                    <div className="text-xs font-semibold text-[var(--fg-primary)]">
+                      Вход Мастера (откроет Стол Мастера, заметки, сцены и трекер боя)
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        value={elevatePinInput}
+                        onChange={(e) => setElevatePinInput(normalizeDmPin(e.target.value))}
+                        placeholder="ПИН-код (4–6 цифр)"
+                        maxLength={6}
+                        className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] font-mono text-sm tracking-[0.2em] text-[var(--fg-primary)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy || elevatePinInput.length < 4}
+                        className="btn-chamfer btn-chamfer-primary btn-chamfer-sm text-xs shrink-0 disabled:opacity-50"
+                      >
+                        Войти
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setElevateOpen(false);
+                          setElevatePinInput('');
+                        }}
+                        className="btn-chamfer btn-chamfer-sm text-xs shrink-0"
+                      >
+                        Отмена
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
 
             {/* Synced Heroes in Room */}
             <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
@@ -346,19 +436,48 @@ export const RoomSyncModal: React.FC = () => {
                     : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'
                 }`}
               >
-                Войти по коду (Игрок)
+                Войти по коду
               </button>
             </div>
 
             {tab === 'host' ? (
               <div className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="dm-pin-create"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)] mb-1.5"
+                  >
+                    ПИН-код Мастера (4–6 цифр, для входа с планшета)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="dm-pin-create"
+                      type="text"
+                      inputMode="numeric"
+                      value={hostPinInput}
+                      onChange={(e) => setHostPinInput(normalizeDmPin(e.target.value))}
+                      maxLength={6}
+                      placeholder="4829"
+                      className="w-40 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] font-mono text-base font-bold tracking-[0.2em] text-[var(--fg-primary)] tabular"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setHostPinInput(generateDmPin())}
+                      className="text-xs text-[var(--fg-muted)] hover:text-[var(--accent-bronze)] underline underline-offset-4 cursor-pointer"
+                    >
+                      Другой ПИН
+                    </button>
+                  </div>
+                </div>
+
                 <p className="text-xs text-[var(--fg-secondary)] leading-relaxed">
-                  Создаёт комнату с коротким кодом и QR-кодом. Текущие герои из библиотеки ({characters.length}) станут доступны игрокам, а любые изменения ХП, ячеек, состояний, монет и рюкзака будут синхронизироваться в реальном времени.
+                  Игроки по QR-коду войдут только к своим листам (Стол Мастера у них скрыт). По этому ПИН-коду ты сможешь открыть свой Стол Мастера на планшете с живой синхронизацией заметок, сцен, боссов и трекера боя.
                 </p>
+
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    disabled={busy || !dbValid}
+                    disabled={busy || !dbValid || hostPinInput.length < 4}
                     onClick={handleCreateRoom}
                     className="btn-chamfer btn-chamfer-primary text-xs disabled:opacity-50"
                   >
@@ -369,10 +488,10 @@ export const RoomSyncModal: React.FC = () => {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => joinRoom(lastSession.code, lastSession.role)}
+                      onClick={() => joinRoom(lastSession.code, lastSession.role, lastSession.dmPin)}
                       className="btn-chamfer text-xs disabled:opacity-50"
                     >
-                      Вернуться в {lastSession.code}
+                      Вернуться в {lastSession.code} ({lastSession.role === 'dm' ? 'Мастер' : 'Игрок'})
                     </button>
                   )}
                 </div>
@@ -399,15 +518,45 @@ export const RoomSyncModal: React.FC = () => {
                     />
                     <button
                       type="submit"
-                      disabled={busy || !dbValid || codeInput.length < 4}
+                      disabled={busy || !dbValid || codeInput.length < 4 || (joinAsDm && joinPinInput.length < 4)}
                       className="btn-chamfer btn-chamfer-primary text-xs shrink-0 disabled:opacity-50"
                     >
                       {busy ? 'Вход…' : 'Войти'}
                     </button>
                   </div>
                 </div>
+
+                {/* Role toggle for DM joining from Tablet */}
+                <div className="space-y-2.5">
+                  <label className="inline-flex items-center gap-2 text-xs text-[var(--fg-secondary)] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={joinAsDm}
+                      onChange={(e) => setJoinAsDm(e.target.checked)}
+                      className="rounded border-[var(--border-strong)]"
+                    />
+                    <span>Войти как Мастер (для планшета / второго экрана)</span>
+                  </label>
+
+                  {joinAsDm && (
+                    <div>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        value={joinPinInput}
+                        onChange={(e) => setJoinPinInput(normalizeDmPin(e.target.value))}
+                        placeholder="ПИН-код Мастера (4–6 цифр)"
+                        maxLength={6}
+                        className="w-56 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] font-mono text-sm font-bold tracking-[0.2em] text-[var(--fg-primary)]"
+                      />
+                    </div>
+                  )}
+                </div>
+
                 <p className="text-xs text-[var(--fg-secondary)] leading-relaxed">
-                  После входа вы сможете открыть своего героя из комнаты Мастера или отправить в комнату персонажа, созданного на этом телефоне.
+                  {joinAsDm
+                    ? 'После ввода ПИН-кода откроется Стол Мастера и подтянутся заметки, сцены, созданные боссы и трекер боя.'
+                    : 'После входа вы сможете открыть своего героя из комнаты Мастера или отправить в комнату персонажа с этого устройства.'}
                 </p>
               </form>
             )}
