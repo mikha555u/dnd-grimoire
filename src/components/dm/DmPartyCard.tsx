@@ -226,15 +226,17 @@ export const DmPartyCard: React.FC<DmPartyCardProps> = ({
       }`}
     >
       <div>
-        {/* CARD HEADER: Fixed min-height so all 4 cards align on one horizontal baseline */}
-        <div className="flex items-start justify-between gap-2 min-h-[64px]">
+        {/* CARD HEADER: In Overview, portrait moves below into the 1/4 Hero Quadrant! */}
+        <div className={`flex items-start justify-between gap-2 ${viewMode === 'overview' ? 'min-h-[58px]' : 'min-h-[64px]'}`}>
           <div className="flex items-center gap-3 min-w-0">
-            <PortraitCrest
-              crest={hero.portraitCrest}
-              portraitDataUrl={hero.portraitDataUrl}
-              alt={hero.name}
-              className="w-14 h-14"
-            />
+            {viewMode !== 'overview' && (
+              <PortraitCrest
+                crest={hero.portraitCrest}
+                portraitDataUrl={hero.portraitDataUrl}
+                alt={hero.name}
+                className="w-14 h-14"
+              />
+            )}
             <div className="min-w-0">
               <h2 className="font-display text-lg font-extrabold text-[var(--fg-primary)] leading-snug line-clamp-2">
                 {hero.name}
@@ -349,146 +351,158 @@ export const DmPartyCard: React.FC<DmPartyCardProps> = ({
         )}
 
         {/* ================================================================
-            MODE 1: OVERVIEW (Combat-Mode AC + HP Scoreboard)
+            MODE 1: OVERVIEW (1/4 Hero Portrait + Right AC/Speed/DV + Full-Width HP)
             ================================================================ */}
         {viewMode === 'overview' && (
           <>
-            {/* COMBAT-MODE STYLE AC + HP SCOREBOARD */}
-            <div className="mt-4 tabular">
-              <div className="grid grid-cols-12 gap-2.5 items-stretch">
-                {/* Left (4/12): Giant AC Shield Tile */}
-                <div
-                  title={ac.breakdown}
-                  className="col-span-4 rounded-xl bg-[var(--bg-canvas)]/75 border border-[var(--border-strong)] p-2.5 flex flex-col items-center justify-center text-center"
-                >
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
-                    <Icon name="shield" className="w-3.5 h-3.5 text-[var(--accent-bronze)]" />
-                    <span>КД</span>
-                  </span>
-                  <span className="text-3xl font-extrabold leading-none text-[var(--fg-primary)] mt-1">
-                    {ac.total}
-                  </span>
-                  {spStats && (
-                    <span
-                      title="Сложность спасбросков от заклинаний героя"
-                      className="text-[11px] font-bold text-[var(--accent-bronze)] mt-1.5 whitespace-nowrap"
-                    >
-                      Сл чар {spStats.dc}
-                    </span>
-                  )}
+            <div className="mt-4 space-y-3 tabular">
+              {/* TOP QUADRANT: Left 1/4 Hero Portrait + Right AC & Mobility/Vision */}
+              <div className="grid grid-cols-12 gap-3 items-stretch">
+                {/* Left (6/12): Large Hero Portrait (~1/4 of card area) */}
+                <div className="col-span-6 flex items-stretch">
+                  <PortraitCrest
+                    crest={hero.portraitCrest}
+                    portraitDataUrl={hero.portraitDataUrl}
+                    alt={hero.name}
+                    className="w-full aspect-square"
+                  />
                 </div>
 
-                {/* Right (8/12): Giant HP Tile + Bar + Segmented Quick Delta */}
-                <div className="col-span-8 rounded-xl bg-[var(--bg-canvas)]/75 border border-[var(--border-strong)] p-2.5 flex flex-col justify-between gap-2">
-                  <div className="flex items-baseline justify-between gap-1">
+                {/* Right (6/12): AC / Spell DC + Speed & Darkvision */}
+                <div className="col-span-6 flex flex-col justify-between gap-2.5">
+                  <div
+                    title={ac.breakdown}
+                    className="flex-1 rounded-xl bg-[var(--bg-canvas)]/75 border border-[var(--border-strong)] px-2.5 py-2 flex flex-col items-center justify-center text-center"
+                  >
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
-                      <Icon name="heart" className="w-3.5 h-3.5 text-[var(--fg-secondary)]" />
-                      <span>Хиты</span>
+                      <Icon name="shield" className="w-3.5 h-3.5 text-[var(--accent-bronze)]" />
+                      <span>КД</span>
                     </span>
-                    <div className="text-2xl font-extrabold leading-none">
+                    <span className="text-3xl font-extrabold leading-none text-[var(--fg-primary)] mt-1">
+                      {ac.total}
+                    </span>
+                    {spStats && (
                       <span
-                        className={
-                          isDown
-                            ? 'text-[var(--status-danger)]'
-                            : isLow
-                              ? 'text-[var(--status-warn)]'
-                              : 'text-[var(--fg-primary)]'
-                        }
+                        title="Сложность спасбросков от заклинаний героя"
+                        className="text-xs font-bold text-[var(--accent-bronze)] mt-1.5 whitespace-nowrap"
                       >
-                        {hero.currentHp}
+                        Сл чар {spStats.dc}
                       </span>
-                      <span className="text-sm text-[var(--fg-muted)] font-semibold">/{hero.maxHp}</span>
-                      {hero.tempHp > 0 && (
-                        <span className="ml-1 text-xs font-bold text-[var(--status-arcane)]">+{hero.tempHp}</span>
-                      )}
+                    )}
+                  </div>
+
+                  {/* Speed, Darkvision & Exhaustion neatly tucked beside portrait */}
+                  <div className="space-y-1.5 px-1 text-sm text-[var(--fg-secondary)]">
+                    <div className="flex items-center gap-1.5">
+                      <Icon name="boot" className="w-4 h-4 text-[var(--accent-bronze)] shrink-0" />
+                      <strong className="text-[var(--fg-primary)] truncate">{hero.speed} фт</strong>
                     </div>
-                  </div>
-
-                  <div className="w-full h-2.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
-                    <div
-                      className={`h-full bar-scale ${
-                        isDown
-                          ? 'bg-[var(--status-danger)]'
-                          : isLow
-                            ? 'bg-[var(--status-warn)]'
-                            : 'bg-[var(--status-hp)]'
-                      }`}
-                      style={{ transform: `scaleX(${hpRatio})` }}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-x divide-[var(--border-subtle)] overflow-hidden text-xs font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => onHeroHpDelta(hero, 5, 'damage', 'bludgeoning')}
-                      className="py-1 hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      −5
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onHeroHpDelta(hero, 1, 'damage', 'bludgeoning')}
-                      className="py-1 hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      −1
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCustomHpOpen((v) => !v)}
-                      title="Точный урон, лечение или временные ХП"
-                      className={`py-1 font-bold cursor-pointer ${
-                        customHpOpen
-                          ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)]'
-                          : 'text-[var(--accent-bronze)] hover:bg-[var(--bg-hover)]'
-                      }`}
-                    >
-                      ±
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onHeroHpDelta(hero, 1, 'heal')}
-                      className="py-1 hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      +1
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onHeroHpDelta(hero, 5, 'heal')}
-                      className="py-1 hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      +5
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <Icon name="eye" className="w-4 h-4 text-[var(--accent-bronze)] shrink-0" />
+                      <strong className="text-[var(--fg-primary)] truncate">
+                        {hero.darkvision > 0 ? `ТЗ ${hero.darkvision} фт` : 'Обычное'}
+                      </strong>
+                    </div>
+                    {hero.exhaustion > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSaveHero(
+                            { ...hero, exhaustion: Math.max(0, hero.exhaustion - 1) },
+                            `снизил Истощение до ${Math.max(0, hero.exhaustion - 1)}`
+                          )
+                        }
+                        title="Клик — снять 1 ступень истощения"
+                        className="text-xs font-bold text-[var(--status-warn)] cursor-pointer"
+                      >
+                        Истощение {hero.exhaustion}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* Clean Borderless Mobility & Vision Line (Bumped to 14px for effortless scanning) */}
-              <div className="mt-3.5 flex items-center justify-between text-sm text-[var(--fg-secondary)]">
-                <span className="inline-flex items-center gap-1.5">
-                  <Icon name="boot" className="w-4 h-4 text-[var(--accent-bronze)]" />
-                  <strong className="text-[var(--fg-primary)]">{hero.speed} фт</strong>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Icon name="eye" className="w-4 h-4 text-[var(--accent-bronze)]" />
-                  <strong className="text-[var(--fg-primary)]">
-                    {hero.darkvision > 0 ? `ТЗ ${hero.darkvision} фт` : 'Обычное'}
-                  </strong>
-                </span>
-                {hero.exhaustion > 0 && (
+              {/* FULL-WIDTH HP SCOREBOARD BELOW PORTRAIT & AC */}
+              <div className="rounded-xl bg-[var(--bg-canvas)]/75 border border-[var(--border-strong)] p-3 flex flex-col gap-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                    <Icon name="heart" className="w-3.5 h-3.5 text-[var(--fg-secondary)]" />
+                    <span>Хиты</span>
+                  </span>
+                  <div className="text-2xl font-extrabold leading-none">
+                    <span
+                      className={
+                        isDown
+                          ? 'text-[var(--status-danger)]'
+                          : isLow
+                            ? 'text-[var(--status-warn)]'
+                            : 'text-[var(--fg-primary)]'
+                      }
+                    >
+                      {hero.currentHp}
+                    </span>
+                    <span className="text-sm text-[var(--fg-muted)] font-semibold">/{hero.maxHp}</span>
+                    {hero.tempHp > 0 && (
+                      <span className="ml-1.5 text-xs font-bold text-[var(--status-arcane)]">+{hero.tempHp}</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="w-full h-2.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                  <div
+                    className={`h-full bar-scale ${
+                      isDown
+                        ? 'bg-[var(--status-danger)]'
+                        : isLow
+                          ? 'bg-[var(--status-warn)]'
+                          : 'bg-[var(--status-hp)]'
+                    }`}
+                    style={{ transform: `scaleX(${hpRatio})` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-x divide-[var(--border-subtle)] overflow-hidden text-xs font-semibold">
                   <button
                     type="button"
-                    onClick={() =>
-                      onSaveHero(
-                        { ...hero, exhaustion: Math.max(0, hero.exhaustion - 1) },
-                        `снизил Истощение до ${Math.max(0, hero.exhaustion - 1)}`
-                      )
-                    }
-                    title="Клик — снять 1 ступень истощения"
-                    className="text-xs font-bold text-[var(--status-warn)] cursor-pointer"
+                    onClick={() => onHeroHpDelta(hero, 5, 'damage', 'bludgeoning')}
+                    className="py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
-                    Уст. {hero.exhaustion}
+                    −5
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => onHeroHpDelta(hero, 1, 'damage', 'bludgeoning')}
+                    className="py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    −1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomHpOpen((v) => !v)}
+                    title="Точный урон, лечение или временные ХП"
+                    className={`py-1.5 font-bold cursor-pointer ${
+                      customHpOpen
+                        ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)]'
+                        : 'text-[var(--accent-bronze)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    ±
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onHeroHpDelta(hero, 1, 'heal')}
+                    className="py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    +1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onHeroHpDelta(hero, 5, 'heal')}
+                    className="py-1.5 hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    +5
+                  </button>
+                </div>
               </div>
 
               {/* Inline Exact Damage / Heal / Temp HP Drawer */}
