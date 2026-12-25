@@ -1933,13 +1933,25 @@ export const CharacterSheetView: React.FC = () => {
             ? 'p-3 combat-landscape-header'
             : mobileHeaderExpanded
               ? 'p-4 sm:p-5'
-              : 'p-3 xl:p-5'
+              : 'p-3 xl:p-4'
         }`}
       >
-        <div className={`grid grid-cols-1 xl:grid-cols-12 ${isCombatMode ? 'gap-2' : 'gap-4'} items-center`}>
-          {/* Left Identity Box: Clickable Crest/Portrait + Editable Name + Clean Level Button */}
-          <div className={`${isCombatMode ? 'xl:col-span-12' : 'xl:col-span-5'} flex items-center justify-between gap-2.5 min-w-0`}>
-            <div className={`flex items-center ${isCombatMode || !mobileHeaderExpanded ? 'gap-3 xl:gap-3.5' : 'gap-3.5'} min-w-0 flex-1`}>
+        <div
+          className={`grid grid-cols-1 xl:grid-cols-12 ${
+            isCombatMode ? 'gap-2 items-center' : 'gap-4 xl:items-stretch'
+          }`}
+        >
+          {/* Left Identity Box: Full-Height Portrait + Hero Name + Level & Active Effects side-by-side */}
+          <div
+            className={`${
+              isCombatMode ? 'xl:col-span-12' : 'xl:col-span-5'
+            } flex items-center justify-between gap-3 min-w-0`}
+          >
+            <div
+              className={`flex items-center ${
+                isCombatMode || !mobileHeaderExpanded ? 'gap-3 xl:gap-4' : 'gap-4'
+              } min-w-0 flex-1`}
+            >
               <button
                 type="button"
                 onClick={() => setPortraitModalOpen(true)}
@@ -1954,12 +1966,12 @@ export const CharacterSheetView: React.FC = () => {
                     isCombatMode
                       ? 'w-10 h-10'
                       : mobileHeaderExpanded
-                        ? 'w-20 h-20 sm:w-24 sm:h-24'
-                        : 'w-14 h-14 xl:w-24 xl:h-24'
+                        ? 'w-24 h-24 xl:w-36 xl:h-36'
+                        : 'w-14 h-14 xl:w-36 xl:h-36'
                   }
                 />
               </button>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 flex flex-col justify-center">
                 <div className="flex items-center gap-2 min-w-0">
                   {characters.length > 1 ? (
                     <select
@@ -1996,7 +2008,8 @@ export const CharacterSheetView: React.FC = () => {
                     />
                   )}
                 </div>
-                <div className={`${isCombatMode ? 'mt-0.5' : 'mt-1'} flex flex-wrap items-center gap-2 text-xs`}>
+
+                <div className={`${isCombatMode ? 'mt-0.5' : 'mt-2'} flex flex-wrap items-center gap-2 text-xs`}>
                   {isCombatMode ? (
                     <span className="text-[11px] text-[var(--fg-secondary)] font-medium truncate">
                       {raceFullLabelRu} · {formatClassLevelsLabelRu(hero, compendium)} · БМ +{pb}
@@ -2008,7 +2021,7 @@ export const CharacterSheetView: React.FC = () => {
                           {formatClassLevelsLabelRu(hero, compendium)} · {raceFullLabelRu}
                         </span>
                       )}
-                      <span className={mobileHeaderExpanded ? 'inline-flex' : 'hidden xl:inline-flex'}>
+                      <span className={mobileHeaderExpanded ? 'inline-flex flex-wrap items-center gap-2' : 'hidden xl:inline-flex xl:flex-wrap xl:items-center xl:gap-2'}>
                         <button
                           type="button"
                           onClick={() => setLevelUpOpen(true)}
@@ -2017,10 +2030,94 @@ export const CharacterSheetView: React.FC = () => {
                           <Icon name="plus" className="w-3 h-3" />
                           <span>Уровень {hero.level}</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setEffectsModalOpen(true)}
+                          className={`btn-chamfer btn-chamfer-sm text-xs no-print ${
+                            activeEffectsCount > 0 ? 'btn-chamfer-primary' : ''
+                          }`}
+                        >
+                          <Icon name="spark" className="w-3.5 h-3.5" />
+                          <span>Что на мне сейчас</span>
+                          {activeEffectsCount > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-white/20 tabular">
+                              {activeEffectsCount}
+                            </span>
+                          )}
+                        </button>
                       </span>
                     </>
                   )}
                 </div>
+
+                {/* Active Buffs / Conditions / Concentration Chips right under Level + Effects */}
+                {sheetMode === 'standard' &&
+                  ((hero.activeEffects || []).length > 0 ||
+                    hero.conditions.length > 0 ||
+                    hero.exhaustion > 0 ||
+                    Boolean(hero.concentrationSpell)) && (
+                    <div
+                      className={`mt-2 ${
+                        mobileHeaderExpanded ? 'flex' : 'hidden xl:flex'
+                      } flex-wrap items-center gap-1.5 no-print`}
+                    >
+                      {(hero.activeEffects || []).map((slug) => {
+                        const eff = (compendium.effects || []).find((e) => e.slug === slug);
+                        const isDebuff = eff?.category === 'debuff';
+                        return (
+                          <button
+                            key={slug}
+                            type="button"
+                            onClick={() => setEffectsModalOpen(true)}
+                            className={`status-pennant cursor-pointer ${
+                              isDebuff ? 'status-pennant-blight' : 'status-pennant-hp'
+                            }`}
+                          >
+                            {eff?.nameRu || slug}
+                          </button>
+                        );
+                      })}
+
+                      {hero.conditions.map((cSlug) => {
+                        const cDef = compendium.conditions.find((c) => c.slug === cSlug);
+                        return (
+                          <button
+                            key={cSlug}
+                            type="button"
+                            onClick={() => setEffectsModalOpen(true)}
+                            style={resolveConditionStyle(cSlug)}
+                            className="status-pennant status-pennant-cond cursor-pointer"
+                          >
+                            {cDef?.nameRu || cSlug}
+                          </button>
+                        );
+                      })}
+
+                      {hero.exhaustion > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setEffectsModalOpen(true)}
+                          className={`status-pennant cursor-pointer ${
+                            hero.exhaustion >= 4 ? 'status-pennant-danger' : 'status-pennant-warn'
+                          }`}
+                        >
+                          Истощение {hero.exhaustion}
+                        </button>
+                      )}
+
+                      {hero.concentrationSpell && (
+                        <button
+                          type="button"
+                          onClick={() => saveCharacter({ ...hero, concentrationSpell: null }, 'прекращает Концентрацию')}
+                          title="Снять Концентрацию"
+                          className="status-pennant status-pennant-warn cursor-pointer"
+                        >
+                          <Icon name="focus" className="w-3.5 h-3.5 shrink-0" />
+                          <span>Конц.: {hero.concentrationSpell} ×</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
               </div>
             </div>
 
@@ -2084,225 +2181,146 @@ export const CharacterSheetView: React.FC = () => {
             )}
           </div>
 
-          {/* Right Classic 6-Field Paper Meta Grid (3 x 2) — Collapsed on mobile until expanded; always visible on xl+ */}
+          {/* Right Side (Standard Mode): 6-Field Meta Grid + Compact Export Strip aligned to bottom */}
           {sheetMode === 'standard' && (
             <div
               className={`xl:col-span-7 ${
-                mobileHeaderExpanded ? 'grid' : 'hidden xl:grid'
-              } grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 pt-3 xl:pt-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] xl:pl-5 text-sm`}
+                mobileHeaderExpanded ? 'flex' : 'hidden xl:flex'
+              } flex-col justify-between gap-3 pt-3 xl:pt-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] xl:pl-5`}
             >
-              <div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-sm">
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setLevelUpOpen(true)}
+                    className="text-[15px] font-bold text-[var(--fg-primary)] hover:underline text-left truncate block w-full cursor-pointer"
+                  >
+                    {formatClassLevelsLabelRu(hero, compendium)}
+                  </button>
+                  <div className="text-[11px] uppercase tracking-wider text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
+                    Класс и уровень
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[15px] font-bold text-[var(--fg-primary)] truncate">{bg?.nameRu || hero.backgroundSlug}</div>
+                  <div className="text-[11px] uppercase tracking-wider text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
+                    Предыстория
+                  </div>
+                </div>
+
+                <div>
+                  <input
+                    type="text"
+                    value={hero.playerName}
+                    onChange={(e) => saveCharacter({ ...hero, playerName: e.target.value })}
+                    aria-label="Имя игрока"
+                    className="w-full text-[15px] font-bold text-[var(--fg-primary)] bg-transparent focus:outline-none truncate"
+                  />
+                  <div className="text-[11px] text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
+                    Имя игрока
+                  </div>
+                </div>
+
+                <div>
+                  <div className="font-semibold text-[var(--fg-primary)] truncate" title={raceFullLabelRu}>
+                    {raceFullLabelRu}
+                  </div>
+                  <div className="text-[11px] text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
+                    Раса и происхождение
+                  </div>
+                </div>
+
+                <div>
+                  <div className="font-semibold text-[var(--fg-primary)] truncate">
+                    {ALIGNMENTS_3X3.find((a) => a.code === hero.alignment)?.nameRu || hero.alignment || '—'}
+                  </div>
+                  <div className="text-[11px] text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
+                    Мировоззрение
+                  </div>
+                </div>
+
+                <div>
+                  <input
+                    type="number"
+                    min={0}
+                    value={hero.xp}
+                    onChange={(e) => saveCharacter({ ...hero, xp: Math.max(0, Number(e.target.value) || 0) })}
+                    aria-label="Опыт персонажа"
+                    className="w-full font-semibold tabular text-[var(--fg-primary)] bg-transparent focus:outline-none"
+                  />
+                  <div className="text-[11px] text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
+                    Опыт (XP)
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Right Strip: Mobile Mode Switcher + JSON / PDF Export */}
+              <div className="pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-center xl:justify-end gap-2 text-xs no-print">
+                <div
+                  role="group"
+                  aria-label="Режим отображения листа"
+                  className="xl:hidden inline-flex p-0.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSheetMode('standard')}
+                    aria-label="Стандартный лист"
+                    title="Стандартный лист"
+                    className="px-2.5 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 cursor-pointer bg-[var(--accent-bronze)] text-[var(--accent-ink)]"
+                  >
+                    <Icon name="book" className="w-3.5 h-3.5" />
+                    <span>Лист</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheetMode('combat')}
+                    aria-label="Боевой режим"
+                    title="Боевой режим (вариант 1)"
+                    className="px-2.5 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 cursor-pointer text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]"
+                  >
+                    <Icon name="sword" className="w-3.5 h-3.5" />
+                    <span>Бой</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheetMode('combat2')}
+                    aria-label="Боевой режим 2"
+                    title="Боевой режим 2 (фильтр действий в Ударах)"
+                    className="px-2.5 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]"
+                  >
+                    <span>Бой 2</span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setLevelUpOpen(true)}
-                  className="text-[15px] font-bold text-[var(--fg-primary)] hover:underline text-left truncate block w-full cursor-pointer"
+                  onClick={() => {
+                    downloadCharacterJson(`${hero.name.toLowerCase().replace(/\s+/g, '-')}.json`, hero);
+                    setJsonExportedFeedback(true);
+                    setTimeout(() => setJsonExportedFeedback(false), 2200);
+                  }}
+                  aria-label="Скачать резервную копию персонажа в файл JSON"
+                  title="Сразу скачает файл .json с персонажем на устройство"
+                  className="btn-chamfer btn-chamfer-sm text-xs"
                 >
-                  {formatClassLevelsLabelRu(hero, compendium)}
+                  <Icon name="download" className="w-3.5 h-3.5" />
+                  <span>{jsonExportedFeedback ? 'Скачано (.json) ✓' : 'Скачать JSON'}</span>
                 </button>
-                <div className="text-[11px] uppercase tracking-wider text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
-                  Класс и уровень
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[15px] font-bold text-[var(--fg-primary)] truncate">{bg?.nameRu || hero.backgroundSlug}</div>
-                <div className="text-[11px] uppercase tracking-wider text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
-                  Предыстория
-                </div>
-              </div>
-
-              <div>
-                <input
-                  type="text"
-                  value={hero.playerName}
-                  onChange={(e) => saveCharacter({ ...hero, playerName: e.target.value })}
-                  aria-label="Имя игрока"
-                  className="w-full text-[15px] font-bold text-[var(--fg-primary)] bg-transparent focus:outline-none truncate"
-                />
-                <div className="text-[11px] text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
-                  Имя игрока
-                </div>
-              </div>
-
-              <div>
-                <div className="font-semibold text-[var(--fg-primary)] truncate" title={raceFullLabelRu}>
-                  {raceFullLabelRu}
-                </div>
-                <div className="text-[11px] text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
-                  Раса и происхождение
-                </div>
-              </div>
-
-              <div>
-                <div className="font-semibold text-[var(--fg-primary)] truncate">
-                  {ALIGNMENTS_3X3.find((a) => a.code === hero.alignment)?.nameRu || hero.alignment || '—'}
-                </div>
-                <div className="text-[11px] text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
-                  Мировоззрение
-                </div>
-              </div>
-
-              <div>
-                <input
-                  type="number"
-                  min={0}
-                  value={hero.xp}
-                  onChange={(e) => saveCharacter({ ...hero, xp: Math.max(0, Number(e.target.value) || 0) })}
-                  aria-label="Опыт персонажа"
-                  className="w-full font-semibold tabular text-[var(--fg-primary)] bg-transparent focus:outline-none"
-                />
-                <div className="text-[11px] text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
-                  Опыт (XP)
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setPdfModalOpen(true)}
+                  aria-label="Экспорт в PDF (стандартный лист D&D 2014 / 2024)"
+                  title="Экспорт и печать в формате стандартного листа D&D (2014 и 2024)"
+                  className="btn-chamfer btn-chamfer-sm text-xs"
+                >
+                  <Icon name="printer" className="w-3.5 h-3.5" />
+                  <span>PDF (2014 / 2024)</span>
+                </button>
               </div>
             </div>
           )}
         </div>
-
-        {/* Centered Action Strip (Standard Mode only; collapsed on mobile until expanded, always visible on xl+) */}
-        {sheetMode === 'standard' && (
-          <div
-            className={`mt-4 pt-3.5 gap-3 border-t border-[var(--border-subtle)] ${
-              mobileHeaderExpanded ? 'flex' : 'hidden xl:flex'
-            } flex-wrap items-center justify-center xl:justify-between no-print`}
-          >
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {/* SMART ICON+ACTIVE-LABEL TOGGLE (Mobile & Tablet only — hidden on wide desktop xl+) */}
-              <div
-                role="group"
-                aria-label="Режим отображения листа"
-                className="xl:hidden inline-flex p-0.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => setSheetMode('standard')}
-                  aria-label="Стандартный лист"
-                  title="Стандартный лист"
-                  className="px-2.5 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 cursor-pointer bg-[var(--accent-bronze)] text-[var(--accent-ink)]"
-                >
-                  <Icon name="book" className="w-3.5 h-3.5" />
-                  <span>Лист</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSheetMode('combat')}
-                  aria-label="Боевой режим"
-                  title="Боевой режим (вариант 1)"
-                  className="px-2.5 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 cursor-pointer text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]"
-                >
-                  <Icon name="sword" className="w-3.5 h-3.5" />
-                  <span>Бой</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSheetMode('combat2')}
-                  aria-label="Боевой режим 2"
-                  title="Боевой режим 2 (фильтр действий в Ударах)"
-                  className="px-2.5 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]"
-                >
-                  <span>Бой 2</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setEffectsModalOpen(true)}
-                className={`btn-chamfer btn-chamfer-sm text-xs ${
-                  activeEffectsCount > 0 ? 'btn-chamfer-primary' : ''
-                }`}
-              >
-                <Icon name="spark" className="w-3.5 h-3.5" />
-                <span>Что на мне сейчас</span>
-                {activeEffectsCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-white/20 tabular">{activeEffectsCount}</span>
-                )}
-              </button>
-
-              {(hero.activeEffects || []).map((slug) => {
-                const eff = (compendium.effects || []).find((e) => e.slug === slug);
-                const isDebuff = eff?.category === 'debuff';
-                return (
-                  <button
-                    key={slug}
-                    type="button"
-                    onClick={() => setEffectsModalOpen(true)}
-                    className={`status-pennant cursor-pointer ${
-                      isDebuff ? 'status-pennant-blight' : 'status-pennant-hp'
-                    }`}
-                  >
-                    {eff?.nameRu || slug}
-                  </button>
-                );
-              })}
-
-              {hero.conditions.map((cSlug) => {
-                const cDef = compendium.conditions.find((c) => c.slug === cSlug);
-                return (
-                  <button
-                    key={cSlug}
-                    type="button"
-                    onClick={() => setEffectsModalOpen(true)}
-                    style={resolveConditionStyle(cSlug)}
-                    className="status-pennant status-pennant-cond cursor-pointer"
-                  >
-                    {cDef?.nameRu || cSlug}
-                  </button>
-                );
-              })}
-
-              {hero.exhaustion > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setEffectsModalOpen(true)}
-                  className={`status-pennant cursor-pointer ${
-                    hero.exhaustion >= 4 ? 'status-pennant-danger' : 'status-pennant-warn'
-                  }`}
-                >
-                  Истощение {hero.exhaustion}
-                </button>
-              )}
-
-              {hero.concentrationSpell && (
-                <button
-                  type="button"
-                  onClick={() => saveCharacter({ ...hero, concentrationSpell: null }, 'прекращает Концентрацию')}
-                  title="Снять Концентрацию"
-                  className="status-pennant status-pennant-warn cursor-pointer"
-                >
-                  <Icon name="focus" className="w-3.5 h-3.5 shrink-0" />
-                  <span>Конц.: {hero.concentrationSpell} ×</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  downloadCharacterJson(`${hero.name.toLowerCase().replace(/\s+/g, '-')}.json`, hero);
-                  setJsonExportedFeedback(true);
-                  setTimeout(() => setJsonExportedFeedback(false), 2200);
-                }}
-                aria-label="Скачать резервную копию персонажа в файл JSON"
-                title="Сразу скачает файл .json с персонажем на устройство"
-                className="btn-chamfer btn-chamfer-sm text-xs"
-              >
-                <Icon name="download" className="w-3.5 h-3.5" />
-                <span>{jsonExportedFeedback ? 'Скачано (.json) ✓' : 'Скачать JSON'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPdfModalOpen(true)}
-                aria-label="Экспорт в PDF (стандартный лист D&D 2014 / 2024)"
-                title="Экспорт и печать в формате стандартного листа D&D (2014 и 2024)"
-                className="btn-chamfer btn-chamfer-sm text-xs"
-              >
-                <Icon name="printer" className="w-3.5 h-3.5" />
-                <span>PDF (2014 / 2024)</span>
-              </button>
-            </div>
-          </div>
-        )}
       </header>
 
       {/* =====================================================================
