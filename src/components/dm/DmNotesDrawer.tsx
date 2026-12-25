@@ -26,6 +26,7 @@ export const DmNotesDrawer: React.FC<DmNotesDrawerProps> = ({
   const [npcGenOpen, setNpcGenOpen] = useState<boolean>(false);
   const [npcStyle, setNpcStyle] = useState<NpcNameStyle>('human');
   const [generatedNpc, setGeneratedNpc] = useState(() => generateRandomNpcCard('human'));
+  const [importError, setImportError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   if (!open) return null;
@@ -71,8 +72,6 @@ export const DmNotesDrawer: React.FC<DmNotesDrawerProps> = ({
     a.click();
     URL.revokeObjectURL(url);
   };
-
-  const [importError, setImportError] = useState<string | null>(null);
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
