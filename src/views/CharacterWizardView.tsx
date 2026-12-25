@@ -219,6 +219,7 @@ export const CharacterWizardView: React.FC = () => {
   const {
     compendium,
     spells,
+    characters,
     wizardDraft,
     wizardStep,
     updateWizardDraft,
@@ -709,11 +710,40 @@ export const CharacterWizardView: React.FC = () => {
         : {})
     };
     const compiled = compileCharacterFromDraft(draftToUse, compendium);
+
+    // If editing an existing hero, preserve their ID and session state (coins, attunements, effects, notes, XP, history)
+    const existing = wizardDraft.editingHeroId
+      ? characters.find((c) => c.id === wizardDraft.editingHeroId)
+      : null;
+
+    const finalSheet = existing
+      ? {
+          ...compiled,
+          id: existing.id,
+          xp: existing.xp,
+          currentHp: Math.min(compiled.maxHp, existing.currentHp),
+          tempHp: existing.tempHp,
+          coins: existing.coins,
+          attunements: existing.attunements || [],
+          trackWeight: existing.trackWeight ?? true,
+          activeEffects: existing.activeEffects || [],
+          customEffects: existing.customEffects || [],
+          externalSpells: existing.externalSpells || [],
+          levelHistory: existing.levelHistory || [],
+          notes: {
+            ...compiled.notes,
+            sessionNotes: existing.notes?.sessionNotes || compiled.notes.sessionNotes
+          }
+        }
+      : compiled;
+
     await saveCharacter(
-      compiled,
-      `создан в конструкторе (${selectedRace.nameRu} · ${selectedClass.nameRu} ${startingLevel} ур.)`
+      finalSheet,
+      existing
+        ? `обновлён в конструкторе (${selectedRace.nameRu} · ${selectedClass.nameRu} ${startingLevel} ур.)`
+        : `создан в конструкторе (${selectedRace.nameRu} · ${selectedClass.nameRu} ${startingLevel} ур.)`
     );
-    openCharacterSheet(compiled.id);
+    openCharacterSheet(finalSheet.id);
   };
 
   const getSlotOptions = (poolKey: string): { value: string; label: string }[] => {
@@ -5444,10 +5474,14 @@ export const CharacterWizardView: React.FC = () => {
                   {safeStep === 0 ? (
                     <button
                       type="button"
-                      onClick={() => setView('library')}
+                      onClick={() =>
+                        wizardDraft.editingHeroId
+                          ? openCharacterSheet(wizardDraft.editingHeroId)
+                          : setView('library')
+                      }
                       className="btn-chamfer btn-chamfer-sm text-xs min-h-[40px]"
                     >
-                      Отмена
+                      {wizardDraft.editingHeroId ? '← К листу' : 'Отмена'}
                     </button>
                   ) : (
                     <button
@@ -5459,15 +5493,28 @@ export const CharacterWizardView: React.FC = () => {
                       Назад
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={handleQuickFillAll}
-                    aria-label="Случайный герой"
-                    title="Случайный герой"
-                    className="btn-chamfer btn-chamfer-sm text-xs min-h-[40px] !px-2.5"
-                  >
-                    <Icon name="dice" className="w-4 h-4" />
-                  </button>
+                  {wizardDraft.editingHeroId ? (
+                    safeStep < WIZARD_STEPS.length - 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleFinish(false)}
+                        className="btn-chamfer btn-chamfer-primary btn-chamfer-sm text-xs min-h-[40px] font-bold"
+                      >
+                        <Icon name="check" className="w-3.5 h-3.5" />
+                        Сохранить
+                      </button>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleQuickFillAll}
+                      aria-label="Случайный герой"
+                      title="Случайный герой"
+                      className="btn-chamfer btn-chamfer-sm text-xs min-h-[40px] !px-2.5"
+                    >
+                      <Icon name="dice" className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
 
                 {safeStep < WIZARD_STEPS.length - 1 ? (
@@ -5491,7 +5538,7 @@ export const CharacterWizardView: React.FC = () => {
                     className="btn-chamfer btn-chamfer-primary ml-auto min-h-[44px] !px-5 text-sm font-bold"
                   >
                     <Icon name="check" className="w-4 h-4" />
-                    Создать персонажа
+                    {wizardDraft.editingHeroId ? 'Сохранить изменения' : 'Создать персонажа'}
                   </button>
                 )}
               </div>
@@ -5502,11 +5549,25 @@ export const CharacterWizardView: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <button
                   type="button"
-                  onClick={() => setView('library')}
+                  onClick={() =>
+                    wizardDraft.editingHeroId
+                      ? openCharacterSheet(wizardDraft.editingHeroId)
+                      : setView('library')
+                  }
                   className="btn-chamfer btn-chamfer-sm text-xs"
                 >
-                  Отмена
+                  {wizardDraft.editingHeroId ? '← Вернуться к листу' : 'Отмена'}
                 </button>
+                {wizardDraft.editingHeroId && (
+                  <button
+                    type="button"
+                    onClick={() => handleFinish(false)}
+                    className="btn-chamfer btn-chamfer-primary btn-chamfer-sm text-xs"
+                  >
+                    <Icon name="check" className="w-3.5 h-3.5" />
+                    Сохранить изменения
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleQuickFillAll}
@@ -5555,7 +5616,7 @@ export const CharacterWizardView: React.FC = () => {
                     className="btn-chamfer btn-chamfer-primary text-xs"
                   >
                     <Icon name="check" className="w-4 h-4" />
-                    Создать персонажа
+                    {wizardDraft.editingHeroId ? 'Сохранить изменения' : 'Создать персонажа'}
                   </button>
                 )}
               </div>

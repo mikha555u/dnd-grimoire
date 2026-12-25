@@ -1936,6 +1936,7 @@ export function resolveDraftBackground(
 
 // Compile a clean, isolated CharacterSheet from the BG3 Wizard Draft (Zero state leakage!)
 export interface WizardDraft {
+  editingHeroId?: string | null;
   startingLevel: number;
   maxReachedStep: number;
   name: string;
@@ -1986,6 +1987,7 @@ export interface WizardDraft {
 
 export function createFreshWizardDraft(): WizardDraft {
   return {
+    editingHeroId: null,
     startingLevel: 1,
     maxReachedStep: 0,
     name: '',
@@ -2028,6 +2030,72 @@ export function createFreshWizardDraft(): WizardDraft {
     flaws: '',
     personalitySource: '',
     backstory: ''
+  };
+}
+
+export function createWizardDraftFromSheet(hero: CharacterSheet, compendium: CompendiumData): WizardDraft {
+  const fresh = createFreshWizardDraft();
+  const cls = compendium.classes.find((c) => c.slug === hero.classSlug) || compendium.classes[0];
+  const race = compendium.races.find((r) => r.slug === hero.raceSlug) || compendium.races[0];
+  const bg = compendium.backgrounds.find((b) => b.slug === hero.backgroundSlug) || null;
+
+  // Back-calculate baseAbilities by subtracting fixed racial bonuses so final scores stay identical
+  const raceSpec = race ? getRaceAbilitySpec(race, hero.subraceCode || null) : { fixed: {}, flexCount: 0, flexAmount: 0 };
+  const baseAbilities: AbilityScores = { ...hero.abilities };
+  for (const ab of ['str', 'dex', 'con', 'int', 'wis', 'cha'] as AbilityKey[]) {
+    const fixedBonus = Number((raceSpec.fixed as Record<string, number>)?.[ab] || 0);
+    if (fixedBonus) {
+      baseAbilities[ab] = Math.max(3, Math.min(20, baseAbilities[ab] - fixedBonus));
+    }
+  }
+
+  // Extract class skills (those in class pool, excluding background fixed skills)
+  const bgSkillsSet = new Set<SkillKey>(bg?.skills || []);
+  const classPoolSet = new Set<SkillKey>(cls?.skillChoices?.pool || []);
+  const classSkills = (hero.skillProficiencies || [])
+    .filter((sk) => classPoolSet.has(sk) && !bgSkillsSet.has(sk))
+    .slice(0, cls?.skillChoices?.count || 2);
+
+  // Extract extra chosen languages (beyond fixed race languages)
+  const raceLangSet = new Set((race?.languages || []).map((l) => l.toLowerCase()));
+  const chosenLanguages = (hero.languages || []).filter((l) => !raceLangSet.has(l.toLowerCase()));
+
+  // Pre-fill default loadout options so Gear step is immediately valid
+  const loadoutOptionIds: Record<string, string> = {};
+  for (const grp of cls?.loadoutChoices || []) {
+    if (grp.options[0]) loadoutOptionIds[grp.id] = grp.options[0].id;
+  }
+
+  return {
+    ...fresh,
+    editingHeroId: hero.id,
+    startingLevel: Math.max(1, Math.min(20, hero.level || 1)),
+    maxReachedStep: 9,
+    name: hero.name,
+    playerName: hero.playerName,
+    alignment: hero.alignment || 'NG',
+    portraitCrest: hero.portraitCrest,
+    portraitDataUrl: hero.portraitDataUrl ?? null,
+    appearance: hero.appearance || { age: '', height: '', weight: '', eyes: '', skin: '', hair: '' },
+    classSlug: hero.classSlug,
+    subclassSlug: hero.subclassSlug || null,
+    raceSlug: hero.raceSlug,
+    subraceCode: hero.subraceCode || null,
+    backgroundSlug: hero.backgroundSlug,
+    abilityMethod: 'manual',
+    baseAbilities,
+    featureChoices: JSON.parse(JSON.stringify(hero.featureChoices || {})),
+    classSkills,
+    chosenLanguages,
+    loadoutOptionIds,
+    selectedCantrips: [...(hero.cantrips || [])],
+    selectedSpells: [...(hero.knownOrPreparedSpells || [])],
+    personality: hero.notes?.personality || '',
+    ideals: hero.notes?.ideals || '',
+    bonds: hero.notes?.bonds || '',
+    flaws: hero.notes?.flaws || '',
+    personalitySource: hero.notes?.personalitySource || '',
+    backstory: hero.notes?.backstory || ''
   };
 }
 

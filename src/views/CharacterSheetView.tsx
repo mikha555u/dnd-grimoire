@@ -132,6 +132,7 @@ export const CharacterSheetView: React.FC = () => {
     characters,
     activeCharacterId,
     openCharacterSheet,
+    editCharacterInWizard,
     saveCharacter,
     concentrationAlerts,
     pushConcentrationAlert,
@@ -5427,6 +5428,18 @@ export const CharacterSheetView: React.FC = () => {
                   Убрать фото
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPortraitModalOpen(false);
+                  editCharacterInWizard(hero);
+                }}
+                title="Вернуться в пошаговый конструктор, чтобы изменить расу, класс, боевой стиль, характеристики или предысторию"
+                className="btn-chamfer btn-chamfer-sm text-xs"
+              >
+                <Icon name="book" className="w-3.5 h-3.5" />
+                <span>Открыть в конструкторе</span>
+              </button>
             </div>
           </div>
 

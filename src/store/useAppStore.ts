@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { CharacterSheet, CompendiumData, CompendiumSpell, DiceRollEntry, MonsterTemplate } from '../types/dnd';
 import { createStarterParty, db, notifyTabsSync } from '../db/storage';
-import { createFreshWizardDraft, rollFormula, type WizardDraft } from '../engine/rules';
+import { createFreshWizardDraft, createWizardDraftFromSheet, rollFormula, type WizardDraft } from '../engine/rules';
 import {
   FirebaseRoomClient,
   generateDmPin,
@@ -110,6 +110,7 @@ interface AppState {
   pushDmState: (partial: Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'>) => void;
 
   startNewWizard: () => void;
+  editCharacterInWizard: (hero: CharacterSheet) => void;
   updateWizardDraft: (patch: Partial<WizardDraft>) => void;
   setWizardStep: (step: number) => void;
 
@@ -867,6 +868,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   startNewWizard: () => {
     set({
       wizardDraft: createFreshWizardDraft(),
+      wizardStep: 0,
+      view: 'wizard'
+    });
+  },
+
+  editCharacterInWizard: (hero) => {
+    const comp = get().compendium;
+    if (!comp) return;
+    set({
+      wizardDraft: createWizardDraftFromSheet(hero, comp),
       wizardStep: 0,
       view: 'wizard'
     });
