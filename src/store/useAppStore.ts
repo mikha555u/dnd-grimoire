@@ -206,7 +206,56 @@ const safeSetTheme = (t: AppTheme) => {
   }
 };
 
+const CHARS_MIRROR_KEY = 'grimoire-chars-mirror-v1';
+
+function readMirrorChars(): CharacterSheet[] {
+  try {
+    const raw = localStorage.getItem(CHARS_MIRROR_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CharacterSheet[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeMirrorChars(chars: CharacterSheet[]): void {
+  try {
+    localStorage.setItem(CHARS_MIRROR_KEY, JSON.stringify(chars));
+  } catch {
+    // Retry without heavy base64 portraits if localStorage quota is tight
+    try {
+      const compact = chars.map((c) => (c.portraitDataUrl ? { ...c, portraitDataUrl: null } : c));
+      localStorage.setItem(CHARS_MIRROR_KEY, JSON.stringify(compact));
+    } catch {
+      // ignore in restricted sandboxes
+    }
+  }
+}
+
+function sortByUpdatedDesc(list: CharacterSheet[]): CharacterSheet[] {
+  return [...list].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+function upsertInList(list: CharacterSheet[], incoming: CharacterSheet[]): CharacterSheet[] {
+  const map = new Map<string, CharacterSheet>();
+  for (const c of list) map.set(c.id, c);
+  for (const c of incoming) map.set(c.id, c);
+  return sortByUpdatedDesc(Array.from(map.values()));
+}
+
 let memoryFallbackChars: CharacterSheet[] | null = null;
+
+function activateMirrorFallback(seed?: CharacterSheet[]): CharacterSheet[] {
+  if (memoryFallbackChars === null) {
+    memoryFallbackChars = readMirrorChars();
+  }
+  if (seed && seed.length > 0) {
+    memoryFallbackChars = upsertInList(memoryFallbackChars, seed);
+    writeMirrorChars(memoryFallbackChars);
+  }
+  return memoryFallbackChars;
+}
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: () => T): Promise<T> {
   let timer: number | undefined;
@@ -242,54 +291,112 @@ async function fetchJsonWithRetry<T>(url: string, timeoutMs = 12000, retries = 1
 
 async function readStoredChars(): Promise<CharacterSheet[]> {
   if (memoryFallbackChars !== null) {
-    return [...memoryFallbackChars].sort((a, b) => b.updatedAt - a.updatedAt);
+    return sortByUpdatedDesc(memoryFallbackChars);
   }
   try {
-    return await withTimeout(
+    let timedOut = false;
+    const rows = await withTimeout(
       db.characters.orderBy('updatedAt').reverse().toArray(),
-      4000,
-      () => [] as CharacterSheet[]
+      2500,
+      () => {
+        timedOut = true;
+        return [] as CharacterSheet[];
+      }
     );
+    if (timedOut) {
+      return sortByUpdatedDesc(activateMirrorFallback());
+    }
+    if (rows.length > 0) {
+      writeMirrorChars(rows);
+      return rows;
+    }
+    // If IndexedDB returned empty, check localStorage mirror in case previous session ran in fallback
+    const mirrored = readMirrorChars();
+    return mirrored.length > 0 ? sortByUpdatedDesc(mirrored) : [];
   } catch {
-    memoryFallbackChars = [];
-    return [];
+    return sortByUpdatedDesc(activateMirrorFallback());
   }
 }
 
 async function putStoredChar(sheet: CharacterSheet): Promise<void> {
   if (memoryFallbackChars !== null) {
-    memoryFallbackChars = [sheet, ...memoryFallbackChars.filter((c) => c.id !== sheet.id)];
+    memoryFallbackChars = upsertInList(memoryFallbackChars, [sheet]);
+    writeMirrorChars(memoryFallbackChars);
     return;
   }
   try {
-    await withTimeout(db.characters.put(sheet).then(() => undefined), 3000, () => undefined);
+    let timedOut = false;
+    await withTimeout(
+      db.characters.put(sheet).then(() => undefined),
+      2500,
+      () => {
+        timedOut = true;
+        return undefined;
+      }
+    );
+    if (timedOut) {
+      activateMirrorFallback([sheet]);
+      return;
+    }
+    writeMirrorChars(upsertInList(readMirrorChars(), [sheet]));
   } catch {
-    memoryFallbackChars = [sheet];
+    activateMirrorFallback([sheet]);
   }
 }
 
 async function bulkPutStoredChars(sheets: CharacterSheet[]): Promise<void> {
   if (memoryFallbackChars !== null) {
-    const ids = new Set(sheets.map((s) => s.id));
-    memoryFallbackChars = [...sheets, ...memoryFallbackChars.filter((c) => !ids.has(c.id))];
+    memoryFallbackChars = upsertInList(memoryFallbackChars, sheets);
+    writeMirrorChars(memoryFallbackChars);
     return;
   }
   try {
-    await db.characters.bulkPut(sheets);
+    let timedOut = false;
+    await withTimeout(
+      db.characters.bulkPut(sheets).then(() => undefined),
+      2500,
+      () => {
+        timedOut = true;
+        return undefined;
+      }
+    );
+    if (timedOut) {
+      activateMirrorFallback(sheets);
+      return;
+    }
+    writeMirrorChars(upsertInList(readMirrorChars(), sheets));
   } catch {
-    memoryFallbackChars = [...sheets];
+    activateMirrorFallback(sheets);
   }
 }
 
 async function deleteStoredChar(id: string): Promise<void> {
   if (memoryFallbackChars !== null) {
     memoryFallbackChars = memoryFallbackChars.filter((c) => c.id !== id);
+    writeMirrorChars(memoryFallbackChars);
     return;
   }
   try {
-    await db.characters.delete(id);
+    let timedOut = false;
+    await withTimeout(
+      db.characters.delete(id).then(() => undefined),
+      2500,
+      () => {
+        timedOut = true;
+        return undefined;
+      }
+    );
+    if (timedOut) {
+      const list = activateMirrorFallback().filter((c) => c.id !== id);
+      memoryFallbackChars = list;
+      writeMirrorChars(list);
+      return;
+    }
+    writeMirrorChars(readMirrorChars().filter((c) => c.id !== id));
   } catch {
-    memoryFallbackChars = [];
+    const list = activateMirrorFallback().filter((c) => c.id !== id);
+    memoryFallbackChars = list;
+    writeMirrorChars(list);
   }
 }
 
@@ -836,6 +943,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     const chars = await readStoredChars();
     get().pushTableLog('Импорт JSON', `Добавлено героев: ${sheets.length}`);
     set({ characters: chars, activeCharacterId: sheets[0]?.id || get().activeCharacterId });
+    if (activeRoomClient) {
+      for (const sheet of sheets) {
+        activeRoomClient.pushHeroUpdate(sheet, 'импортирован из JSON').catch(() => {});
+      }
+      set((s) => ({
+        roomHeroIds: Array.from(new Set([...s.roomHeroIds, ...sheets.map((x) => x.id)]))
+      }));
+    }
   },
 
   roll: (formula, label, actorName, overrideMode) => {
