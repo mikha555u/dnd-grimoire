@@ -1012,6 +1012,30 @@ export const DmTableView: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setMoreMenuOpen(false);
+                    setEncounterModalOpen(true);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-[var(--bg-hover)] flex items-center gap-2 text-left text-[var(--fg-primary)] cursor-pointer"
+                >
+                  <Icon name="sword" className="w-3.5 h-3.5 text-[var(--accent-bronze)]" />
+                  <span>Подготовить сцены боя</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setBestiaryModalOpen(true);
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-[var(--bg-hover)] flex items-center gap-2 text-left text-[var(--fg-primary)] cursor-pointer"
+                >
+                  <Icon name="book" className="w-3.5 h-3.5 text-[var(--accent-bronze)]" />
+                  <span>Бестиарий (монстры)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
                     setRewardInitialTab('treasure');
                     setRewardModalOpen(true);
                   }}

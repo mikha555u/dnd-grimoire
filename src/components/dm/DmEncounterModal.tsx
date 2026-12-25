@@ -24,6 +24,7 @@ export const DmEncounterModal: React.FC<DmEncounterModalProps> = ({
   onLaunchEncounter
 }) => {
   const [builderOpen, setBuilderOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [sceneName, setSceneName] = useState('');
   const [draftEntries, setDraftEntries] = useState<{ monsterSlug: string; count: number }[]>([]);
   const [search, setSearch] = useState('');
@@ -60,14 +61,25 @@ export const DmEncounterModal: React.FC<DmEncounterModalProps> = ({
     });
   };
 
+  const handleEditScene = (enc: DmEncounterPreset) => {
+    setEditingId(enc.id);
+    setSceneName(enc.name);
+    setDraftEntries(enc.entries.map((e) => ({ ...e })));
+    setBuilderOpen(true);
+  };
+
   const handleSaveScene = (launchNow: boolean) => {
     if (draftEntries.length === 0) return;
     const preset: DmEncounterPreset = {
-      id: `enc_${Date.now()}`,
+      id: editingId || `enc_${Date.now()}`,
       name: sceneName.trim() || `Сцена #${encounters.length + 1}`,
       entries: draftEntries
     };
-    onSaveEncounters([preset, ...encounters]);
+    const nextList = editingId
+      ? encounters.map((e) => (e.id === editingId ? preset : e))
+      : [preset, ...encounters];
+    onSaveEncounters(nextList);
+    setEditingId(null);
     setSceneName('');
     setDraftEntries([]);
     setBuilderOpen(false);
@@ -102,11 +114,21 @@ export const DmEncounterModal: React.FC<DmEncounterModalProps> = ({
             </h3>
             <button
               type="button"
-              onClick={() => setBuilderOpen((v) => !v)}
+              onClick={() => {
+                if (builderOpen) {
+                  setBuilderOpen(false);
+                  setEditingId(null);
+                } else {
+                  setEditingId(null);
+                  setSceneName('');
+                  setDraftEntries([]);
+                  setBuilderOpen(true);
+                }
+              }}
               className={`btn-chamfer btn-chamfer-sm text-xs ${builderOpen ? '' : 'btn-chamfer-primary'}`}
             >
               <Icon name={builderOpen ? 'close' : 'plus'} className="w-3.5 h-3.5" />
-              {builderOpen ? 'Свернуть конструктор' : 'Новая сцена'}
+              {builderOpen ? 'Свернуть конструктор' : 'Подготовить сцену'}
             </button>
           </div>
           {encounters.length === 0 ? (
@@ -139,6 +161,14 @@ export const DmEncounterModal: React.FC<DmEncounterModalProps> = ({
                     <div className="inline-flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
+                        onClick={() => handleEditScene(enc)}
+                        title="Редактировать состав сцены"
+                        className="px-2 py-1 rounded-md bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--fg-secondary)] cursor-pointer"
+                      >
+                        Изм.
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           onLaunchEncounter(enc);
                           onClose();
@@ -168,7 +198,7 @@ export const DmEncounterModal: React.FC<DmEncounterModalProps> = ({
         <div className="pt-2 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
-              Собрать новую сцену
+              {editingId ? 'Редактировать сцену' : 'Собрать заготовку сцены'}
             </h3>
             {draftEntries.length > 0 && (
               <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-bold tabular ${diffBadgeClass(draftEval.difficulty)}`}>
@@ -259,18 +289,18 @@ export const DmEncounterModal: React.FC<DmEncounterModalProps> = ({
               <button
                 type="button"
                 disabled={draftEntries.length === 0}
-                onClick={() => handleSaveScene(false)}
+                onClick={() => handleSaveScene(true)}
                 className="btn-chamfer btn-chamfer-sm text-xs"
               >
-                Сохранить
+                И сразу в бой →
               </button>
               <button
                 type="button"
                 disabled={draftEntries.length === 0}
-                onClick={() => handleSaveScene(true)}
+                onClick={() => handleSaveScene(false)}
                 className="btn-chamfer btn-chamfer-primary btn-chamfer-sm text-xs"
               >
-                Сохранить и в бой
+                {editingId ? 'Сохранить изменения' : 'Сохранить в заготовки'}
               </button>
             </div>
           </div>
