@@ -2203,7 +2203,7 @@ export const CharacterSheetView: React.FC = () => {
                 </div>
 
                 <div>
-                  <div className="text-[15px] font-bold text-[var(--fg-primary)] truncate">{bg?.nameRu || hero.backgroundSlug}</div>
+                  <div className="text-[15px] font-bold text-[var(--fg-primary)] truncate">{hero.backgroundNameRu || bg?.nameRu || hero.backgroundSlug}</div>
                   <div className="text-[11px] uppercase tracking-wider text-[var(--fg-muted)] border-t border-[var(--border-subtle)] mt-0.5 pt-0.5">
                     Предыстория
                   </div>

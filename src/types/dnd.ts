@@ -471,6 +471,7 @@ export interface CharacterSheet {
   raceSlug: string;
   subraceCode: string | null;
   backgroundSlug: string;
+  backgroundNameRu?: string;
 
   // Base abilities BEFORE racial/feat bonuses, and final computed or overridden scores
   abilities: AbilityScores;

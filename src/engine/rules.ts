@@ -1832,6 +1832,108 @@ export function rollFormula(
   };
 }
 
+export const CUSTOM_BG_SLUG = 'custom-background';
+
+export interface CustomBackgroundConfig {
+  nameRu: string;
+  skills: SkillKey[];
+  profMode: '2-lang' | '1-lang-1-tool' | '2-tool';
+  tools: string[];
+  featureSourceSlug: string;
+  customFeatureTitle: string;
+  customFeatureBody: string;
+  equipmentSourceSlug: string;
+  startingGold: number;
+}
+
+export function createDefaultCustomBackground(compendium?: CompendiumData | null): CustomBackgroundConfig {
+  const defaultPhb =
+    compendium?.backgrounds.find((b) => b.source === 'PHB' && b.feature) ||
+    compendium?.backgrounds[0];
+  const defSlug = defaultPhb?.slug || 'народный-герой';
+  return {
+    nameRu: 'Своя предыстория',
+    skills: [],
+    profMode: '1-lang-1-tool',
+    tools: ['Инструменты кузнеца'],
+    featureSourceSlug: defSlug,
+    customFeatureTitle: '',
+    customFeatureBody: '',
+    equipmentSourceSlug: defSlug,
+    startingGold: 15
+  };
+}
+
+export function resolveCustomBackground(
+  custom: CustomBackgroundConfig | undefined,
+  compendium: CompendiumData
+): CompendiumBackground {
+  const cfg = custom || createDefaultCustomBackground(compendium);
+  const cleanName = cfg.nameRu.trim() || 'Своя предыстория';
+  const languageChoices = cfg.profMode === '2-lang' ? 2 : cfg.profMode === '1-lang-1-tool' ? 1 : 0;
+  const maxTools = cfg.profMode === '2-tool' ? 2 : cfg.profMode === '1-lang-1-tool' ? 1 : 0;
+  const toolFixed = (cfg.tools || []).filter(Boolean).slice(0, maxTools);
+
+  const featDonor =
+    cfg.featureSourceSlug && cfg.featureSourceSlug !== 'custom'
+      ? compendium.backgrounds.find((b) => b.slug === cfg.featureSourceSlug) || null
+      : null;
+
+  const feature =
+    cfg.featureSourceSlug === 'custom'
+      ? cfg.customFeatureTitle.trim() || cfg.customFeatureBody.trim()
+        ? {
+            title: cfg.customFeatureTitle.trim() || 'Особое умение предыстории',
+            body: cfg.customFeatureBody.trim() || 'Согласуйте детали умения с Мастером.'
+          }
+        : null
+      : featDonor?.feature || null;
+
+  const equipDonor =
+    cfg.equipmentSourceSlug && cfg.equipmentSourceSlug !== 'gold-only'
+      ? compendium.backgrounds.find((b) => b.slug === cfg.equipmentSourceSlug) || null
+      : null;
+
+  const equipmentItems = equipDonor ? [...equipDonor.equipmentItems] : [];
+  const equipmentChoicePool = equipDonor ? equipDonor.equipmentChoicePool : null;
+  const startingGold = equipDonor ? equipDonor.startingGold : Math.max(0, Math.round(cfg.startingGold || 15));
+
+  const persDonor = featDonor || equipDonor;
+
+  return {
+    slug: CUSTOM_BG_SLUG,
+    nameRu: cleanName,
+    nameEn: 'Custom Background',
+    source: 'PHB',
+    skills: (cfg.skills || []).slice(0, 2),
+    toolFixed,
+    toolChoicePool: null,
+    languageChoices,
+    startingGold,
+    equipmentItems,
+    equipmentChoicePool,
+    description: `Своя предыстория по правилам Книги Игрока (PHB, стр. 125): 2 навыка, 2 владения языками/инструментами, умение и стартовое снаряжение.`,
+    feature,
+    personalization: persDonor?.personalization
+      ? {
+          ...persDonor.personalization,
+          sourceLabel: `Своя предыстория «${cleanName}» (идеи от «${persDonor.nameRu}»)`
+        }
+      : undefined
+  };
+}
+
+export function resolveDraftBackground(
+  draft: Pick<WizardDraft, 'backgroundSlug' | 'customBackground'>,
+  compendium: CompendiumData
+): CompendiumBackground | null {
+  if (!draft.backgroundSlug) return null;
+  if (draft.backgroundSlug === CUSTOM_BG_SLUG) {
+    return resolveCustomBackground(draft.customBackground, compendium);
+  }
+  return compendium.backgrounds.find((b) => b.slug === draft.backgroundSlug) || null;
+}
+
 // Compile a clean, isolated CharacterSheet from the BG3 Wizard Draft (Zero state leakage!)
 export interface WizardDraft {
   startingLevel: number;
@@ -1848,6 +1950,7 @@ export interface WizardDraft {
   subraceCode: string | null;
   draconicAncestry: string | null;
   backgroundSlug: string;
+  customBackground?: CustomBackgroundConfig;
   abilityMethod: 'standard' | 'pointbuy' | 'roll' | 'manual';
   baseAbilities: AbilityScores;
   rollPool: number[];
@@ -2092,7 +2195,7 @@ export function compileCharacterFromDraft(draft: WizardDraft, compendium: Compen
       : !race.subraceOptional && race.hasSubrace
         ? race.subraces[0] || null
         : null;
-  const bg = compendium.backgrounds.find((b) => b.slug === draft.backgroundSlug) || compendium.backgrounds[0];
+  const bg = resolveDraftBackground(draft, compendium) || compendium.backgrounds[0];
 
   // 1. Final Ability Scores & Feats (including Racial + Variant Feat + Multi-level ASIs)
   const { abilities, featSlugs } = computeDraftFinalAbilities(draft, compendium);
@@ -2430,6 +2533,7 @@ export function compileCharacterFromDraft(draft: WizardDraft, compendium: Compen
     raceSlug: race.slug,
     subraceCode: draft.subraceCode,
     backgroundSlug: bg.slug,
+    backgroundNameRu: bg.nameRu,
     abilities,
     savingThrowProficiencies: [...cls.savingThrows],
     skillProficiencies: Array.from(skillSet),

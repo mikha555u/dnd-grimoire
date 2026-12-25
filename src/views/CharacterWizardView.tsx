@@ -24,6 +24,9 @@ import {
   computeShopSpentCp,
   computeSpellLimitsForLevel,
   computeWeaponStyleBonuses,
+  createDefaultCustomBackground,
+  CUSTOM_BG_SLUG,
+  type CustomBackgroundConfig,
   formatCpRu,
   formatRaceAsiLabel,
   formatSigned,
@@ -32,6 +35,7 @@ import {
   parseCostToCp,
   proficiencyBonus,
   recommendAlignments,
+  resolveDraftBackground,
   roll4d6DropLowest,
   rollStartingGoldGp,
   SKILLS,
@@ -286,10 +290,9 @@ export const CharacterWizardView: React.FC = () => {
     pickedClass && pickedClass.subclassLevel > 1 && wizardDraft.subclassSlug
       ? classSubclasses.find((s) => s.slug === wizardDraft.subclassSlug) || null
       : null;
-  const pickedBg = wizardDraft.backgroundSlug
-    ? compendium.backgrounds.find((b) => b.slug === wizardDraft.backgroundSlug) || null
-    : null;
+  const pickedBg = resolveDraftBackground(wizardDraft, compendium);
   const selectedBg = pickedBg || compendium.backgrounds[0];
+  const isCustomBgActive = wizardDraft.backgroundSlug === CUSTOM_BG_SLUG;
 
   const livePreview = useMemo(
     () => compileCharacterFromDraft(wizardDraft, compendium),
@@ -782,8 +785,24 @@ export const CharacterWizardView: React.FC = () => {
         if (!featCheck.ok) return featCheck;
         return { ok: true, reason: '' };
       }
-      case 2: // 3. Предыстория
-        return pickedBg ? { ok: true, reason: '' } : { ok: false, reason: 'Выберите предысторию' };
+      case 2: { // 3. Предыстория (включая «Свою предысторию» по правилам PHB)
+        if (!pickedBg) return { ok: false, reason: 'Выберите предысторию' };
+        if (isCustomBgActive) {
+          const cfg = wizardDraft.customBackground || createDefaultCustomBackground(compendium);
+          if ((cfg.skills || []).length < 2) {
+            return {
+              ok: false,
+              reason: `Выберите 2 навыка (${(cfg.skills || []).length}/2)`
+            };
+          }
+          const needTools = cfg.profMode === '2-tool' ? 2 : cfg.profMode === '1-lang-1-tool' ? 1 : 0;
+          const chosenTools = (cfg.tools || []).filter(Boolean).slice(0, needTools);
+          if (chosenTools.length < needTools) {
+            return { ok: false, reason: 'Выберите инструменты предыстории' };
+          }
+        }
+        return { ok: true, reason: '' };
+      }
       case 3: { // 4. Характеристики + Гибкие бонусы расы + Стартовая черта Варианта человека / Своего происхождения
         if (!pickedRace || !pickedClass) return { ok: false, reason: 'Сначала выберите расу и класс' };
         if (raceSpec.flexCount > 0 && wizardDraft.racialFlexPicks.length < raceSpec.flexCount) {
@@ -2187,17 +2206,44 @@ export const CharacterWizardView: React.FC = () => {
                         className="w-full px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-sm focus:outline-none"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setBgSources(bgSources.length === allBgSourceCodes.length ? ['PHB'] : [...allBgSourceCodes])
-                      }
-                      className="btn-chamfer btn-chamfer-sm text-xs shrink-0"
-                    >
-                      {bgSources.length === allBgSourceCodes.length
-                        ? 'Только PHB'
-                        : `Все книги (${allBgSourceCodes.length})`}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const baseCfg =
+                            wizardDraft.customBackground || createDefaultCustomBackground(compendium);
+                          updateWizardDraft({
+                            backgroundSlug: CUSTOM_BG_SLUG,
+                            customBackground: baseCfg,
+                            classSkills: wizardDraft.classSkills.filter((s) => !baseCfg.skills.includes(s)),
+                            racialSkills: wizardDraft.racialSkills.filter((s) => !baseCfg.skills.includes(s)),
+                            chosenBgTool: '',
+                            chosenBgEquipItem: ''
+                          });
+                          if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                            setTimeout(() => {
+                              document.getElementById('wizard-bg-codex')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }, 40);
+                          }
+                        }}
+                        className={`btn-chamfer btn-chamfer-sm text-xs shrink-0 ${
+                          isCustomBgActive ? 'btn-chamfer-primary' : ''
+                        }`}
+                      >
+                        + Своя предыстория
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBgSources(bgSources.length === allBgSourceCodes.length ? ['PHB'] : [...allBgSourceCodes])
+                        }
+                        className="btn-chamfer btn-chamfer-sm text-xs shrink-0"
+                      >
+                        {bgSources.length === allBgSourceCodes.length
+                          ? 'Только PHB'
+                          : `Все книги (${allBgSourceCodes.length})`}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1">
@@ -2331,10 +2377,311 @@ export const CharacterWizardView: React.FC = () => {
                         Выберите предысторию из списка слева
                       </h2>
                       <p className="text-sm text-[var(--fg-secondary)] max-w-md mx-auto leading-relaxed">
-                        Варианты без пересечения навыков с вашим классом и расой уже подняты в начало списка.
+                        Варианты без пересечения навыков с вашим классом и расой уже подняты в начало списка. Или нажмите «+ Своя предыстория», чтобы собрать свою по правилам PHB.
                       </p>
                     </div>
-                  ) : (
+                  ) : isCustomBgActive ? (() => {
+                    const cfg: CustomBackgroundConfig =
+                      wizardDraft.customBackground || createDefaultCustomBackground(compendium);
+                    const phbBgs = compendium.backgrounds.filter((b) => b.source === 'PHB');
+                    const phbFeatureBgs = phbBgs.filter((b) => b.feature);
+                    const allToolsList = Array.from(
+                      new Set<string>([
+                        ...(compendium.pools.artisan_tools || []),
+                        ...(compendium.pools.musical_instruments || []),
+                        ...(compendium.pools.gaming_sets || []),
+                        'Воровские инструменты',
+                        'Набор травника',
+                        'Набор отравителя',
+                        'Набор для грима',
+                        'Набор для фальсификации',
+                        'Инструменты навигатора',
+                        'Наземный транспорт',
+                        'Водный транспорт'
+                      ])
+                    ).sort((a, b) => a.localeCompare(b, 'ru'));
+
+                    const updateCustomBg = (patch: Partial<CustomBackgroundConfig>) => {
+                      const next: CustomBackgroundConfig = { ...cfg, ...patch };
+                      updateWizardDraft({
+                        backgroundSlug: CUSTOM_BG_SLUG,
+                        customBackground: next,
+                        ...(patch.skills
+                          ? {
+                              classSkills: wizardDraft.classSkills.filter((s) => !next.skills.includes(s)),
+                              racialSkills: wizardDraft.racialSkills.filter((s) => !next.skills.includes(s))
+                            }
+                          : {})
+                      });
+                    };
+
+                    const toggleCustomSkill = (skKey: SkillKey) => {
+                      if (cfg.skills.includes(skKey)) {
+                        updateCustomBg({ skills: cfg.skills.filter((s) => s !== skKey) });
+                      } else if (cfg.skills.length < 2) {
+                        updateCustomBg({ skills: [...cfg.skills, skKey] });
+                      }
+                    };
+
+                    const needToolCount =
+                      cfg.profMode === '2-tool' ? 2 : cfg.profMode === '1-lang-1-tool' ? 1 : 0;
+                    const needLangCount =
+                      cfg.profMode === '2-lang' ? 2 : cfg.profMode === '1-lang-1-tool' ? 1 : 0;
+
+                    return (
+                      <div className="space-y-5">
+                        {/* Header */}
+                        <div className="space-y-1">
+                          <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--fg-muted)]">
+                            Своя предыстория · Правила PHB (стр. 125)
+                          </div>
+                          <h2 className="text-xl sm:text-2xl font-extrabold font-display text-[var(--fg-primary)]">
+                            Конструктор предыстории
+                          </h2>
+                          <p className="text-xs text-[var(--fg-secondary)] leading-relaxed">
+                            Официальная формула Книги Игрока: любые 2 навыка, 2 владения (языки и/или инструменты), умение и стартовый набор вещей.
+                          </p>
+                        </div>
+
+                        {/* 1. Name */}
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="custom-bg-name"
+                            className="block text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]"
+                          >
+                            1. Название предыстории
+                          </label>
+                          <input
+                            id="custom-bg-name"
+                            type="text"
+                            value={cfg.nameRu}
+                            onChange={(e) => updateCustomBg({ nameRu: e.target.value })}
+                            placeholder="Например: Кузнец из Фандалина, Беглый алхимик..."
+                            className="w-full px-3.5 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-sm font-semibold text-[var(--fg-primary)] focus:outline-none focus:border-[var(--fg-primary)]"
+                          />
+                        </div>
+
+                        {/* 2. Pick 2 Skills */}
+                        <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-2.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <span className="text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                              2. Выберите 2 навыка
+                            </span>
+                            <span
+                              className={`text-xs font-extrabold tabular ${
+                                cfg.skills.length === 2 ? 'text-[var(--status-hp)]' : 'text-[var(--status-warn)]'
+                              }`}
+                            >
+                              Выбрано: {cfg.skills.length} / 2
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                            {SKILLS.map((sk) => {
+                              const active = cfg.skills.includes(sk.key);
+                              const disabled = !active && cfg.skills.length >= 2;
+                              const onRace = fixedRaceSkills.includes(sk.key);
+                              const onClass = pickedClass ? pickedClass.skillChoices.pool.includes(sk.key) : false;
+                              return (
+                                <button
+                                  key={sk.key}
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => toggleCustomSkill(sk.key)}
+                                  className={`px-2.5 py-2 rounded-xl border text-left text-xs flex items-center justify-between gap-1.5 transition-colors ${
+                                    active
+                                      ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)] cursor-pointer font-bold'
+                                      : disabled
+                                        ? 'bg-[var(--bg-canvas)] text-[var(--fg-muted)] border-[var(--border-subtle)] opacity-45 cursor-not-allowed'
+                                        : 'bg-[var(--bg-canvas)] text-[var(--fg-primary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer font-semibold'
+                                  }`}
+                                >
+                                  <span className="truncate">{sk.nameRu.replace(' (Расследование)', '')}</span>
+                                  {(onRace || onClass) && (
+                                    <span
+                                      title={onRace ? 'Уже даёт раса (станет свободным слотом)' : 'Есть в списке класса'}
+                                      className={`px-1 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 ${
+                                        active
+                                          ? 'bg-white/20 text-[var(--accent-ink)]'
+                                          : onRace
+                                            ? 'bg-[var(--status-warn-soft)] text-[var(--status-warn)]'
+                                            : 'bg-[var(--bg-elevated)] text-[var(--fg-muted)]'
+                                      }`}
+                                    >
+                                      {onRace ? 'раса' : 'класс'}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* 3. Two Extra Proficiencies (Languages / Tools) */}
+                        <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-2.5">
+                          <div className="text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                            3. Два доп. владения (языки и/или инструменты)
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                ['2-lang', '2 языка'],
+                                ['1-lang-1-tool', '1 язык + 1 инстр.'],
+                                ['2-tool', '2 инструмента']
+                              ] as const
+                            ).map(([mode, lbl]) => {
+                              const active = cfg.profMode === mode;
+                              return (
+                                <button
+                                  key={mode}
+                                  type="button"
+                                  onClick={() => {
+                                    const nextCount = mode === '2-tool' ? 2 : mode === '1-lang-1-tool' ? 1 : 0;
+                                    const nextTools = [...(cfg.tools || [])];
+                                    while (nextTools.length < nextCount) {
+                                      const candidate = allToolsList.find((t) => !nextTools.includes(t)) || allToolsList[0];
+                                      nextTools.push(candidate);
+                                    }
+                                    updateCustomBg({ profMode: mode, tools: nextTools.slice(0, nextCount) });
+                                  }}
+                                  className={`px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                                    active
+                                      ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)]'
+                                      : 'bg-[var(--bg-canvas)] text-[var(--fg-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--fg-primary)]'
+                                  }`}
+                                >
+                                  {lbl}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {needToolCount > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {Array.from({ length: needToolCount }).map((_, idx) => (
+                                <select
+                                  key={idx}
+                                  aria-label={`Инструмент ${idx + 1}`}
+                                  value={cfg.tools[idx] || allToolsList[0]}
+                                  onChange={(e) => {
+                                    const nextTools = [...(cfg.tools || [])];
+                                    nextTools[idx] = e.target.value;
+                                    updateCustomBg({ tools: nextTools.slice(0, needToolCount) });
+                                  }}
+                                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--fg-primary)]"
+                                >
+                                  {allToolsList.map((tool) => (
+                                    <option key={tool} value={tool}>
+                                      {tool}
+                                    </option>
+                                  ))}
+                                </select>
+                              ))}
+                            </div>
+                          )}
+
+                          {needLangCount > 0 && (
+                            <p className="text-[11px] text-[var(--fg-muted)]">
+                              Конкретные языки ({needLangCount} шт.) выбираются на шаге 5 («Навыки и языки»).
+                            </p>
+                          )}
+                        </div>
+
+                        {/* 4. Background Feature */}
+                        <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-2">
+                          <label
+                            htmlFor="custom-bg-feature"
+                            className="block text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]"
+                          >
+                            4. Умение предыстории
+                          </label>
+                          <select
+                            id="custom-bg-feature"
+                            value={cfg.featureSourceSlug}
+                            onChange={(e) => updateCustomBg({ featureSourceSlug: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--fg-primary)]"
+                          >
+                            {phbFeatureBgs.map((b) => (
+                              <option key={b.slug} value={b.slug}>
+                                {b.nameRu} — {b.feature?.title}
+                              </option>
+                            ))}
+                            <option value="custom">Своё умение (написать вручную)</option>
+                          </select>
+
+                          {cfg.featureSourceSlug === 'custom' ? (
+                            <div className="space-y-2">
+                              <input
+                                type="text"
+                                value={cfg.customFeatureTitle}
+                                onChange={(e) => updateCustomBg({ customFeatureTitle: e.target.value })}
+                                placeholder="Название умения (например: Связи в гильдии)"
+                                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--fg-primary)] focus:outline-none"
+                              />
+                              <textarea
+                                rows={2}
+                                value={cfg.customFeatureBody}
+                                onChange={(e) => updateCustomBg({ customFeatureBody: e.target.value })}
+                                placeholder="Кратко опишите, как умение работает в игре (по согласованию с Мастером)..."
+                                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs text-[var(--fg-primary)] focus:outline-none"
+                              />
+                            </div>
+                          ) : selectedBg.feature ? (
+                            <p className="text-xs text-[var(--fg-secondary)] leading-relaxed bg-[var(--bg-canvas)] rounded-xl border border-[var(--border-subtle)] p-3">
+                              <strong className="text-[var(--fg-primary)]">{selectedBg.feature.title}. </strong>
+                              {selectedBg.feature.body}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        {/* 5. Starting Equipment & Gold */}
+                        <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-2">
+                          <label
+                            htmlFor="custom-bg-equip"
+                            className="block text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]"
+                          >
+                            5. Стартовое снаряжение и золото
+                          </label>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              id="custom-bg-equip"
+                              value={cfg.equipmentSourceSlug}
+                              onChange={(e) => updateCustomBg({ equipmentSourceSlug: e.target.value })}
+                              className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--fg-primary)]"
+                            >
+                              {phbBgs.map((b) => (
+                                <option key={b.slug} value={b.slug}>
+                                  Набор «{b.nameRu}» ({b.startingGold} ЗМ + {b.equipmentItems.length} предм.)
+                                </option>
+                              ))}
+                              <option value="gold-only">Только стартовое золото (без набора вещей)</option>
+                            </select>
+
+                            {cfg.equipmentSourceSlug === 'gold-only' && (
+                              <div className="inline-flex items-center gap-1.5 text-xs">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  aria-label="Стартовое золото (ЗМ)"
+                                  value={cfg.startingGold}
+                                  onChange={(e) =>
+                                    updateCustomBg({ startingGold: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })
+                                  }
+                                  className="w-18 px-2.5 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs font-extrabold text-center tabular"
+                                />
+                                <span className="font-bold text-[var(--fg-secondary)]">ЗМ</span>
+                              </div>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[var(--fg-secondary)] leading-relaxed">
+                            {selectedBg.equipmentItems.length > 0
+                              ? `${selectedBg.equipmentItems.join(', ')} · ${selectedBg.startingGold} ЗМ в кошель`
+                              : `${selectedBg.startingGold} ЗМ в кошель`}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })() : (
                     <>
                   {/* Header Zone */}
                   <div className="flex items-start justify-between gap-3">
