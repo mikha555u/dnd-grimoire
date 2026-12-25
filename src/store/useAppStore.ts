@@ -174,13 +174,41 @@ function applyRemoteDmPayloadToStorage(payload: DmSyncPayload): void {
     saveDmNotes(payload.notePages);
   }
   if (Array.isArray(payload.encounters)) {
-    saveDmEncounters(payload.encounters);
+    saveDmEncounters(
+      payload.encounters
+        .filter((e) => Boolean(e && typeof e === 'object'))
+        .map((e) => ({ ...e, entries: Array.isArray(e.entries) ? e.entries : [] }))
+    );
   }
   if (Array.isArray(payload.customMonsters)) {
-    saveCustomMonsters(payload.customMonsters);
+    saveCustomMonsters(
+      payload.customMonsters
+        .filter((m) => Boolean(m && typeof m === 'object'))
+        .map((m) => ({
+          ...m,
+          actions: Array.isArray(m.actions) ? m.actions : [],
+          traits: Array.isArray(m.traits) ? m.traits : [],
+          resistances: Array.isArray(m.resistances) ? m.resistances : [],
+          immunities: Array.isArray(m.immunities) ? m.immunities : [],
+          vulnerabilities: Array.isArray(m.vulnerabilities) ? m.vulnerabilities : []
+        }))
+    );
   }
   if (payload.combat && Array.isArray(payload.combat.combatants)) {
-    saveDmCombatState(payload.combat);
+    saveDmCombatState({
+      round: typeof payload.combat.round === 'number' && payload.combat.round >= 1 ? payload.combat.round : 1,
+      activeId: typeof payload.combat.activeId === 'string' ? payload.combat.activeId : null,
+      combatants: payload.combat.combatants
+        .filter((c) => Boolean(c && typeof c === 'object' && c.id))
+        .map((c) => ({
+          ...c,
+          conditions: Array.isArray(c.conditions) ? c.conditions : [],
+          resistances: Array.isArray(c.resistances) ? c.resistances : [],
+          immunities: Array.isArray(c.immunities) ? c.immunities : [],
+          vulnerabilities: Array.isArray(c.vulnerabilities) ? c.vulnerabilities : [],
+          rechargeUsed: c.rechargeUsed && typeof c.rechargeUsed === 'object' ? c.rechargeUsed : {}
+        }))
+    });
   }
   if (payload.sessionMeta && typeof payload.sessionMeta === 'object') {
     saveDmSessionMeta(payload.sessionMeta);

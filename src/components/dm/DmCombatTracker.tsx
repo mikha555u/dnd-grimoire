@@ -801,8 +801,9 @@ export const DmCombatTracker: React.FC<DmCombatTrackerProps> = ({
                         aria-label={`Добавить статус для ${entry.name}`}
                         onChange={(e) => {
                           const slug = e.target.value;
-                          if (!slug || entry.conditions.includes(slug)) return;
-                          updateCombatant(entry.id, { conditions: [...entry.conditions, slug] });
+                          const curConds = Array.isArray(entry.conditions) ? entry.conditions : [];
+                          if (!slug || curConds.includes(slug)) return;
+                          updateCombatant(entry.id, { conditions: [...curConds, slug] });
                         }}
                         className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] text-[var(--fg-muted)] max-w-[82px]"
                       >
@@ -814,7 +815,7 @@ export const DmCombatTracker: React.FC<DmCombatTrackerProps> = ({
                         ))}
                       </select>
 
-                      {liveConds.map((slug) => {
+                      {(Array.isArray(liveConds) ? liveConds : []).map((slug) => {
                         const cDef = compendium.conditions.find((c) => c.slug === slug);
                         const remRounds = entry.conditionTimers?.[slug];
                         const isExpired = remRounds === 0;
@@ -841,7 +842,7 @@ export const DmCombatTracker: React.FC<DmCombatTrackerProps> = ({
                                 const nextTimers = { ...(entry.conditionTimers || {}) };
                                 delete nextTimers[slug];
                                 updateCombatant(entry.id, {
-                                  conditions: entry.conditions.filter((x) => x !== slug),
+                                  conditions: (Array.isArray(entry.conditions) ? entry.conditions : []).filter((x) => x !== slug),
                                   conditionTimers: nextTimers
                                 });
                               }}

@@ -281,7 +281,13 @@ export function loadDmEncounters(): DmEncounterPreset[] {
     const raw = localStorage.getItem(ENCOUNTERS_STORAGE_KEY);
     if (!raw) return DEFAULT_ENCOUNTERS;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : DEFAULT_ENCOUNTERS;
+    if (!Array.isArray(parsed)) return DEFAULT_ENCOUNTERS;
+    return parsed
+      .filter((e): e is DmEncounterPreset => Boolean(e && typeof e === 'object'))
+      .map((e) => ({
+        ...e,
+        entries: Array.isArray(e.entries) ? e.entries : []
+      }));
   } catch {
     return DEFAULT_ENCOUNTERS;
   }
@@ -300,7 +306,17 @@ export function loadCustomMonsters(): MonsterTemplate[] {
     const raw = localStorage.getItem(CUSTOM_MONSTERS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((m): m is MonsterTemplate => Boolean(m && typeof m === 'object'))
+      .map((m) => ({
+        ...m,
+        actions: Array.isArray(m.actions) ? m.actions : [],
+        traits: Array.isArray(m.traits) ? m.traits : [],
+        resistances: Array.isArray(m.resistances) ? m.resistances : [],
+        immunities: Array.isArray(m.immunities) ? m.immunities : [],
+        vulnerabilities: Array.isArray(m.vulnerabilities) ? m.vulnerabilities : []
+      }));
   } catch {
     return [];
   }
@@ -499,6 +515,15 @@ export function loadDmCombatState(): DmCombatState {
       round: typeof parsed.round === 'number' && parsed.round >= 1 ? parsed.round : 1,
       activeId: typeof parsed.activeId === 'string' ? parsed.activeId : null,
       combatants: parsed.combatants
+        .filter((c): c is CombatantEntry => Boolean(c && typeof c === 'object' && c.id))
+        .map((c) => ({
+          ...c,
+          conditions: Array.isArray(c.conditions) ? c.conditions : [],
+          resistances: Array.isArray(c.resistances) ? c.resistances : [],
+          immunities: Array.isArray(c.immunities) ? c.immunities : [],
+          vulnerabilities: Array.isArray(c.vulnerabilities) ? c.vulnerabilities : [],
+          rechargeUsed: c.rechargeUsed && typeof c.rechargeUsed === 'object' ? c.rechargeUsed : {}
+        }))
     };
   } catch {
     return DEFAULT_COMBAT_STATE;
