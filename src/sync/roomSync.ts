@@ -832,11 +832,16 @@ export class FirebaseRoomClient {
     this.callbacks.onMembersChange?.(list);
   }
 
+  hydrateSnapshot(snap: RoomSnapshot): void {
+    this.roomCache = snap;
+    this.emitFullSnapshot(snap);
+  }
+
   private emitAllHeroes(): void {
     const heroes = this.roomCache.heroes || {};
     this.callbacks.onRemoteHeroIds(Object.keys(heroes));
     for (const record of Object.values(heroes)) {
-      if (record && record.sheet && record.updatedBy !== this.deviceId) {
+      if (record && record.sheet && record.sheet.id) {
         this.lastPushedSheets.set(record.sheet.id, stripHeavyFieldsForSync(record.sheet));
         this.callbacks.onRemoteHero(record);
       }

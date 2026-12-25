@@ -738,6 +738,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
 
       activeRoomClient = client;
+      client.hydrateSnapshot(existing);
       if (verifiedDmHash) {
         client.enableDmChannel(verifiedDmHash);
       }
