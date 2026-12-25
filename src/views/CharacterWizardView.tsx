@@ -419,19 +419,26 @@ export const CharacterWizardView: React.FC = () => {
 
   const filteredBackgrounds = useMemo(() => {
     const q = bgSearch.trim().toLowerCase();
-    const combinedClassAndRaceSkills = new Set<SkillKey>([
-      ...fixedRaceSkills,
-      ...(pickedClass ? pickedClass.skillChoices.pool : [])
-    ]);
+    const fixedRaceSet = new Set<SkillKey>(fixedRaceSkills);
+    const alreadyPickedClassSet = new Set<SkillKey>(wizardDraft.classSkills);
+    const classPoolSet = new Set<SkillKey>(
+      pickedClass && pickedClass.skillChoices.pool.length < SKILLS.length ? pickedClass.skillChoices.pool : []
+    );
     return compendium.backgrounds
       .filter((b) => {
         if (q) return b.nameRu.toLowerCase().includes(q) || b.nameEn.toLowerCase().includes(q);
         return bgSources.length === 0 || bgSources.includes(b.source);
       })
       .map((bg) => {
-        const dupes = bg.skills.filter((sk) => combinedClassAndRaceSkills.has(sk));
-        const raceDupes = bg.skills.filter((sk) => fixedRaceSkills.includes(sk));
-        return { bg, dupes, raceDupes };
+        const raceDupes = bg.skills.filter((sk) => fixedRaceSet.has(sk));
+        const pickedClassDupes = bg.skills.filter((sk) => !fixedRaceSet.has(sk) && alreadyPickedClassSet.has(sk));
+        // Real duplicates only: locked racial skills or skills already picked on Step 5
+        const dupes = [...raceDupes, ...pickedClassDupes];
+        // Soft overlap with class pool (NOT a bug/duplicate — player simply picks other class skills on Step 5)
+        const classPoolOverlaps = bg.skills.filter(
+          (sk) => !fixedRaceSet.has(sk) && !alreadyPickedClassSet.has(sk) && classPoolSet.has(sk)
+        );
+        return { bg, dupes, raceDupes, pickedClassDupes, classPoolOverlaps };
       })
       .sort((a, b) => {
         const aHasDupe = a.dupes.length > 0 ? 1 : 0;
@@ -440,7 +447,7 @@ export const CharacterWizardView: React.FC = () => {
         if (a.dupes.length !== b.dupes.length) return a.dupes.length - b.dupes.length;
         return a.bg.nameRu.localeCompare(b.bg.nameRu, 'ru');
       });
-  }, [compendium.backgrounds, bgSearch, bgSources, fixedRaceSkills, selectedClass]);
+  }, [compendium.backgrounds, bgSearch, bgSources, fixedRaceSkills, pickedClass, wizardDraft.classSkills]);
 
   // Auto-assign abilities by class priority
   const autoAssignAbilitiesForClass = (
@@ -2182,6 +2189,7 @@ export const CharacterWizardView: React.FC = () => {
             const selectedEntry = filteredBackgrounds.find((x) => x.bg.slug === selectedBg.slug);
             const activeDupes = selectedEntry?.dupes || [];
             const activeRaceDupes = selectedEntry?.raceDupes || [];
+            const activeClassPoolOverlaps = selectedEntry?.classPoolOverlaps || [];
             const selectedToolParts = [
               ...selectedBg.toolFixed,
               ...(selectedBg.toolChoicePool ? [TOOL_POOL_LABELS_RU[selectedBg.toolChoicePool] || selectedBg.toolChoicePool] : [])
@@ -2730,17 +2738,25 @@ export const CharacterWizardView: React.FC = () => {
                             const nm = SKILLS.find((s) => s.key === sk)?.nameRu.replace(' (Расследование)', '') || sk;
                             const isDupe = activeDupes.includes(sk);
                             const isRaceDupe = activeRaceDupes.includes(sk);
+                            const isPoolOverlap = activeClassPoolOverlaps.includes(sk);
                             return (
                               <span
                                 key={sk}
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-xs font-extrabold text-[var(--fg-primary)]"
                               >
                                 <span>{nm}</span>
-                                {isDupe && (
+                                {isDupe ? (
                                   <span className="px-1.5 py-0.2 rounded bg-[var(--status-warn-soft)] text-[var(--status-warn)] text-[10px] font-bold">
-                                    дубль ({isRaceDupe ? 'раса' : 'класс'})
+                                    дубль ({isRaceDupe ? 'раса' : 'уже выбран'})
                                   </span>
-                                )}
+                                ) : isPoolOverlap ? (
+                                  <span
+                                    title="Этот навык есть в списке вашего класса — на шаге 5 просто выберите другие из доступных"
+                                    className="px-1.5 py-0.2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--fg-muted)] text-[10px] font-semibold"
+                                  >
+                                    есть в списке класса
+                                  </span>
+                                ) : null}
                               </span>
                             );
                           })
