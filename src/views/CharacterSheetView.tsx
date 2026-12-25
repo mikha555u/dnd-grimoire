@@ -15,7 +15,11 @@ import { ModalDialog } from '../components/ModalDialog';
 import { ActiveEffectsModal } from '../components/ActiveEffectsModal';
 import { LevelUpModal } from '../components/LevelUpModal';
 import { PdfExportModal } from '../components/PdfExportModal';
-import { ClassFeatureChoicesPanel, hasInteractiveClassChoices } from '../components/ClassFeatureChoicesPanel';
+import {
+  ClassFeatureChoicesPanel,
+  hasInteractiveClassChoices,
+  validateClassFeatureChoices
+} from '../components/ClassFeatureChoicesPanel';
 import type {
   AbilityKey,
   AttunedMagicItem,
@@ -4586,9 +4590,15 @@ export const CharacterSheetView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Interactive Class Feature Choices Tree */}
-                {(featureFilter === 'all' || featureFilter === 'class') &&
-                  hasInteractiveClassChoices(hero.classSlug, hero.subclassSlug, hero.level) && (
+                {/* Interactive Class Feature Choices Tree: shown ONLY when a hero still has unpicked choices (e.g. after LSS import) or for Artificer Infusions; locked once chosen! */}
+                {(() => {
+                  const hasChoices = hasInteractiveClassChoices(hero.classSlug, hero.subclassSlug, hero.level);
+                  const validation = hasChoices
+                    ? validateClassFeatureChoices(hero.classSlug, hero.subclassSlug, hero.level, hero.featureChoices || {})
+                    : { ok: true, reason: '' };
+                  const allowSheetEditing = hasChoices && (!validation.ok || (hero.classSlug === 'artificer' && hero.level >= 2));
+                  if (!(featureFilter === 'all' || featureFilter === 'class') || !allowSheetEditing) return null;
+                  return (
                     <div className="py-2.5 border-y border-[var(--border-strong)] space-y-2.5 no-print">
                       <button
                         type="button"
@@ -4596,7 +4606,7 @@ export const CharacterSheetView: React.FC = () => {
                         className="w-full flex items-center justify-between text-left cursor-pointer"
                       >
                         <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--fg-primary)]">
-                          Выборы умений класса
+                          {validation.ok ? 'Инфузии изобретателя' : `Выбор умения: ${validation.reason}`}
                         </span>
                         <span className="text-[11px] font-bold text-[var(--fg-secondary)]">
                           {featureTreeOpen ? 'Свернуть ▴' : 'Настроить ▾'}
@@ -4621,7 +4631,8 @@ export const CharacterSheetView: React.FC = () => {
                         />
                       )}
                     </div>
-                  )}
+                  );
+                })()}
 
                 <div className="max-h-[540px] overflow-y-auto divide-y divide-[var(--border-subtle)] pr-1">
                   {visibleFeatures.map((feat) => {
