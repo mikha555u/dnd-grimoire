@@ -2004,9 +2004,6 @@ export const CharacterSheetView: React.FC = () => {
                           {formatClassLevelsLabelRu(hero, compendium)} · {raceFullLabelRu}
                         </span>
                       )}
-                      <span className={`${mobileHeaderExpanded ? '' : 'hidden xl:inline'} text-[var(--fg-muted)] uppercase tracking-wider text-[11px] font-medium`}>
-                        Имя персонажа
-                      </span>
                       <span className={mobileHeaderExpanded ? 'inline-flex' : 'hidden xl:inline-flex'}>
                         <button
                           type="button"
