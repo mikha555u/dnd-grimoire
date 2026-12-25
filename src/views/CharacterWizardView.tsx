@@ -20,6 +20,7 @@ import {
   CLASS_STARTING_GOLD,
   compileCharacterFromDraft,
   computeArmorClass,
+  computeDraftRacialBonuses,
   computePointBuySpent,
   computeShopSpentCp,
   computeSpellLimitsForLevel,
@@ -810,9 +811,19 @@ export const CharacterWizardView: React.FC = () => {
         }
         return { ok: true, reason: '' };
       }
-      case 3: { // 4. Характеристики + Гибкие бонусы расы + Стартовая черта Варианта человека / Своего происхождения
+      case 3: { // 4. Характеристики + Бонусы расы (PHB или TCoE) + Стартовая черта Варианта человека / Своего происхождения
         if (!pickedRace || !pickedClass) return { ok: false, reason: 'Сначала выберите расу и класс' };
-        if (raceSpec.flexCount > 0 && wizardDraft.racialFlexPicks.length < raceSpec.flexCount) {
+        if (wizardDraft.tashaOriginEnabled) {
+          const mode = wizardDraft.tashaOriginMode || '2-1';
+          const need = mode === '1-1-1' ? 3 : 2;
+          const picks = Array.from(new Set(wizardDraft.tashaOriginPicks || []));
+          if (picks.length < need) {
+            return {
+              ok: false,
+              reason: `Бонусы Таши (${picks.length}/${need})`
+            };
+          }
+        } else if (raceSpec.flexCount > 0 && wizardDraft.racialFlexPicks.length < raceSpec.flexCount) {
           return {
             ok: false,
             reason: `Бонусы расы (${wizardDraft.racialFlexPicks.length}/${raceSpec.flexCount})`
@@ -2946,8 +2957,193 @@ export const CharacterWizardView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Flexible Racial Choice Chips (Shown ONLY when race actually requires choosing +1 stats; fixed bonuses already sit in the "РАСА" column below!) */}
-                {raceSpec.flexCount > 0 && (
+                {/* Tasha's Customizing Your Origin (TCoE) Toggle — Optional Free Racial Ability Bonuses (+2/+1 or +1/+1/+1) */}
+                {(() => {
+                  const tashaOn = Boolean(wizardDraft.tashaOriginEnabled);
+                  const tashaMode = wizardDraft.tashaOriginMode || '2-1';
+                  const tashaPicks = Array.from(new Set(wizardDraft.tashaOriginPicks || []));
+                  const defaultPrio = (CLASS_PRIORITY_STATS[selectedClass.slug] || ['str', 'con', 'dex']).slice(0, 3);
+
+                  return (
+                    <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 sm:p-4 text-xs space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={tashaOn}
+                            onChange={(e) => {
+                              const nextOn = e.target.checked;
+                              if (nextOn) {
+                                const initPicks =
+                                  tashaPicks.length >= (tashaMode === '1-1-1' ? 3 : 2)
+                                    ? tashaPicks
+                                    : defaultPrio.slice(0, tashaMode === '1-1-1' ? 3 : 2);
+                                updateWizardDraft({
+                                  tashaOriginEnabled: true,
+                                  tashaOriginMode: tashaMode,
+                                  tashaOriginPicks: initPicks
+                                });
+                              } else {
+                                updateWizardDraft({ tashaOriginEnabled: false });
+                              }
+                            }}
+                            className="w-4 h-4 rounded accent-[var(--accent-bronze)] cursor-pointer"
+                          />
+                          <span className="font-bold text-[var(--fg-primary)]">
+                            Свободные бонусы расы (правила Таши · TCoE)
+                          </span>
+                        </label>
+
+                        {tashaOn ? (
+                          <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
+                            {(
+                              [
+                                ['2-1', '+2 и +1'],
+                                ['1-1-1', '+1, +1 и +1']
+                              ] as const
+                            ).map(([m, lbl]) => {
+                              const active = tashaMode === m;
+                              return (
+                                <button
+                                  key={m}
+                                  type="button"
+                                  onClick={() => {
+                                    const need = m === '1-1-1' ? 3 : 2;
+                                    const nextPicks = [...tashaPicks];
+                                    for (const cand of defaultPrio) {
+                                      if (nextPicks.length >= need) break;
+                                      if (!nextPicks.includes(cand)) nextPicks.push(cand);
+                                    }
+                                    updateWizardDraft({
+                                      tashaOriginMode: m,
+                                      tashaOriginPicks: nextPicks.slice(0, need)
+                                    });
+                                  }}
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                                    active
+                                      ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)]'
+                                      : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'
+                                  }`}
+                                >
+                                  {lbl}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-[var(--fg-muted)]">
+                            По умолчанию — фиксированные бонусы расы (PHB)
+                          </span>
+                        )}
+                      </div>
+
+                      {tashaOn && tashaMode === '2-1' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                          <label className="flex items-center gap-2">
+                            <span className="px-2 py-1 rounded-lg bg-[var(--status-hp-soft)] text-[var(--status-hp)] font-extrabold tabular shrink-0">
+                              +2
+                            </span>
+                            <select
+                              aria-label="Характеристика +2 (Таша)"
+                              value={tashaPicks[0] || ''}
+                              onChange={(e) => {
+                                const val = e.target.value as AbilityKey;
+                                const second =
+                                  tashaPicks[1] && tashaPicks[1] !== val
+                                    ? tashaPicks[1]
+                                    : ABILITIES.find((a) => a.key !== val)?.key;
+                                updateWizardDraft({
+                                  tashaOriginPicks: second ? [val, second] : [val]
+                                });
+                              }}
+                              className="flex-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs font-bold text-[var(--fg-primary)]"
+                            >
+                              {ABILITIES.map((a) => (
+                                <option key={a.key} value={a.key}>
+                                  {a.nameRu}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <label className="flex items-center gap-2">
+                            <span className="px-2 py-1 rounded-lg bg-[var(--status-hp-soft)] text-[var(--status-hp)] font-extrabold tabular shrink-0">
+                              +1
+                            </span>
+                            <select
+                              aria-label="Характеристика +1 (Таша)"
+                              value={tashaPicks[1] || ''}
+                              onChange={(e) => {
+                                const val = e.target.value as AbilityKey;
+                                const first =
+                                  tashaPicks[0] && tashaPicks[0] !== val
+                                    ? tashaPicks[0]
+                                    : ABILITIES.find((a) => a.key !== val)?.key;
+                                updateWizardDraft({
+                                  tashaOriginPicks: first ? [first, val] : [val]
+                                });
+                              }}
+                              className="flex-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs font-bold text-[var(--fg-primary)]"
+                            >
+                              {ABILITIES.map((a) => (
+                                <option key={a.key} value={a.key} disabled={a.key === tashaPicks[0]}>
+                                  {a.nameRu}
+                                  {a.key === tashaPicks[0] ? ' (уже +2)' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
+
+                      {tashaOn && tashaMode === '1-1-1' && (
+                        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-[var(--fg-secondary)]">Выберите 3 разные характеристики (+1 к каждой):</span>
+                            <span
+                              className={`font-extrabold tabular ${
+                                tashaPicks.length === 3 ? 'text-[var(--status-hp)]' : 'text-[var(--status-warn)]'
+                              }`}
+                            >
+                              {tashaPicks.length} / 3
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                            {ABILITIES.map((a) => {
+                              const active = tashaPicks.includes(a.key);
+                              const disabled = !active && tashaPicks.length >= 3;
+                              return (
+                                <button
+                                  key={a.key}
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => {
+                                    const next = active
+                                      ? tashaPicks.filter((k) => k !== a.key)
+                                      : [...tashaPicks, a.key];
+                                    updateWizardDraft({ tashaOriginPicks: next });
+                                  }}
+                                  className={`px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                                    active
+                                      ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)] cursor-pointer'
+                                      : disabled
+                                        ? 'bg-[var(--bg-canvas)] text-[var(--fg-muted)] border-[var(--border-subtle)] opacity-45 cursor-not-allowed'
+                                        : 'bg-[var(--bg-canvas)] text-[var(--fg-primary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-pointer'
+                                  }`}
+                                >
+                                  {a.shortRu} {active ? '+1' : ''}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Flexible Racial Choice Chips (Shown ONLY when Tasha is OFF and race actually requires choosing +1 stats) */}
+                {!wizardDraft.tashaOriginEnabled && raceSpec.flexCount > 0 && (
                   <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 text-xs space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <strong className="text-[var(--fg-primary)]">
@@ -3178,12 +3374,12 @@ export const CharacterWizardView: React.FC = () => {
                   </div>
 
                   <div className="divide-y divide-[var(--border-subtle)]">
-                    {ABILITIES.map((ab) => {
+                    {(() => {
+                      const effectiveRacialBonuses = computeDraftRacialBonuses(wizardDraft, raceSpec);
+                      return ABILITIES.map((ab) => {
                       const base = wizardDraft.baseAbilities[ab.key];
                       const pointCost = POINT_BUY_COST_TABLE[base] ?? 0;
-                      const rBonus =
-                        (raceSpec.fixed[ab.key] || 0) +
-                        (wizardDraft.racialFlexPicks.includes(ab.key) ? raceSpec.flexAmount : 0);
+                      const rBonus = effectiveRacialBonuses[ab.key] || 0;
                       const total = livePreview.abilities[ab.key];
                       const asiBonus = total - (base + rBonus);
                       const mod = abilityMod(total);
@@ -3420,7 +3616,8 @@ export const CharacterWizardView: React.FC = () => {
                           </div>
                         </React.Fragment>
                       );
-                    })}
+                    });
+                    })()}
                   </div>
                 </div>
 

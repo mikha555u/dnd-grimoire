@@ -1955,6 +1955,9 @@ export interface WizardDraft {
   baseAbilities: AbilityScores;
   rollPool: number[];
   racialFlexPicks: AbilityKey[];
+  tashaOriginEnabled?: boolean;
+  tashaOriginMode?: '2-1' | '1-1-1';
+  tashaOriginPicks?: AbilityKey[];
   variantFeatSlug: string | null;
   variantFeatStat?: AbilityKey;
   asiChoices: Record<number, WizardAsiChoice>;
@@ -2028,6 +2031,33 @@ export function createFreshWizardDraft(): WizardDraft {
   };
 }
 
+export function computeDraftRacialBonuses(
+  draft: Pick<WizardDraft, 'racialFlexPicks' | 'tashaOriginEnabled' | 'tashaOriginMode' | 'tashaOriginPicks'>,
+  raceSpec: ReturnType<typeof getRaceAbilitySpec>
+): Record<AbilityKey, number> {
+  const bonuses: Record<AbilityKey, number> = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
+  if (draft.tashaOriginEnabled) {
+    const mode = draft.tashaOriginMode || '2-1';
+    const picks = Array.from(new Set(draft.tashaOriginPicks || []));
+    if (mode === '2-1') {
+      if (picks[0]) bonuses[picks[0]] += 2;
+      if (picks[1]) bonuses[picks[1]] += 1;
+    } else {
+      for (const k of picks.slice(0, 3)) {
+        bonuses[k] += 1;
+      }
+    }
+    return bonuses;
+  }
+  for (const a of ABILITIES) {
+    bonuses[a.key] += raceSpec.fixed[a.key] || 0;
+  }
+  for (const pick of draft.racialFlexPicks.slice(0, raceSpec.flexCount)) {
+    bonuses[pick] += raceSpec.flexAmount;
+  }
+  return bonuses;
+}
+
 export function computeDraftFinalAbilities(draft: WizardDraft, compendium: CompendiumData): {
   abilities: AbilityScores;
   featSlugs: string[];
@@ -2037,12 +2067,10 @@ export function computeDraftFinalAbilities(draft: WizardDraft, compendium: Compe
   const level = Math.max(1, Math.min(20, Math.round(draft.startingLevel || 1)));
 
   const raceSpec = getRaceAbilitySpec(race, draft.subraceCode);
+  const racialBonuses = computeDraftRacialBonuses(draft, raceSpec);
   const abilities: AbilityScores = { ...draft.baseAbilities };
   for (const a of ABILITIES) {
-    abilities[a.key] += raceSpec.fixed[a.key] || 0;
-  }
-  for (const pick of draft.racialFlexPicks.slice(0, raceSpec.flexCount)) {
-    abilities[pick] += raceSpec.flexAmount;
+    abilities[a.key] += racialBonuses[a.key] || 0;
   }
 
   const featSlugs: string[] = [];
