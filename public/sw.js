@@ -1,4 +1,4 @@
-const CACHE_NAME = 'grimoire-pwa-v1';
+const CACHE_NAME = 'grimoire-pwa-v2';
 
 const CORE_ASSETS = [
   './',
@@ -50,23 +50,42 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigations so updates propagate quickly
+  // Network-first with 6s timeout for HTML navigations so mobile/VPN never hangs
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(request, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => caches.match(request).then((m) => m || caches.match('./index.html')))
+      new Promise((resolve) => {
+        let settled = false;
+        const fallback = () => {
+          if (settled) return;
+          settled = true;
+          caches
+            .match('./index.html')
+            .then((m) => m || caches.match('./'))
+            .then((m) => resolve(m || fetch(request)));
+        };
+        const timer = setTimeout(fallback, 6000);
+        fetch(request)
+          .then((res) => {
+            clearTimeout(timer);
+            if (!settled) {
+              settled = true;
+              if (res.ok) {
+                const copy = res.clone();
+                caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy)).catch(() => {});
+              }
+              resolve(res);
+            }
+          })
+          .catch(() => {
+            clearTimeout(timer);
+            fallback();
+          });
+      })
     );
     return;
   }
 
-  // Stale-while-revalidate for static assets and compendium JSON
+  // Cache-first + background revalidate for static assets & compendium JSON
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

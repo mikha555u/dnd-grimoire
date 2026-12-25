@@ -208,12 +208,48 @@ const safeSetTheme = (t: AppTheme) => {
 
 let memoryFallbackChars: CharacterSheet[] | null = null;
 
+async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: () => T): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = window.setTimeout(() => resolve(fallback()), ms);
+      })
+    ]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
+async function fetchJsonWithRetry<T>(url: string, timeoutMs = 12000, retries = 1): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status} при загрузке ${url}`);
+      return (await res.json()) as T;
+    } catch (err) {
+      lastErr = err;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(`Не удалось загрузить ${url}`);
+}
+
 async function readStoredChars(): Promise<CharacterSheet[]> {
   if (memoryFallbackChars !== null) {
     return [...memoryFallbackChars].sort((a, b) => b.updatedAt - a.updatedAt);
   }
   try {
-    return await db.characters.orderBy('updatedAt').reverse().toArray();
+    return await withTimeout(
+      db.characters.orderBy('updatedAt').reverse().toArray(),
+      4000,
+      () => [] as CharacterSheet[]
+    );
   } catch {
     memoryFallbackChars = [];
     return [];
@@ -226,7 +262,7 @@ async function putStoredChar(sheet: CharacterSheet): Promise<void> {
     return;
   }
   try {
-    await db.characters.put(sheet);
+    await withTimeout(db.characters.put(sheet).then(() => undefined), 3000, () => undefined);
   } catch {
     memoryFallbackChars = [sheet];
   }
@@ -313,18 +349,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         monsters = embeddedMonsters || [];
       } else {
         const base = import.meta.env.BASE_URL || './';
-        const [compRes, spellsRes, monstersRes] = await Promise.all([
-          fetch(`${base}data/compendium.json`),
-          fetch(`${base}data/spells-full.json`),
-          fetch(`${base}data/monsters.json`).catch(() => null)
+        const [compData, spellsData, monstersData] = await Promise.all([
+          fetchJsonWithRetry<CompendiumData>(`${base}data/compendium.json`, 15000, 1),
+          fetchJsonWithRetry<CompendiumSpell[]>(`${base}data/spells-full.json`, 15000, 1),
+          fetchJsonWithRetry<MonsterTemplate[]>(`${base}data/monsters.json`, 10000, 1).catch(() => [] as MonsterTemplate[])
         ]);
-        if (!compRes.ok || !spellsRes.ok) {
-          throw new Error('Не удалось загрузить локальную базу компендиума 5e');
-        }
-        [compendium, spells] = await Promise.all([compRes.json(), spellsRes.json()]);
-        if (monstersRes && monstersRes.ok) {
-          monsters = await monstersRes.json();
-        }
+        compendium = compData;
+        spells = spellsData;
+        monsters = monstersData;
       }
 
       const chars = await readStoredChars();

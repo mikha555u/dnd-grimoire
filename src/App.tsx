@@ -34,7 +34,17 @@ export const App: React.FC = () => {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [slowLoading, setSlowLoading] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowLoading(false);
+      return;
+    }
+    const t = window.setTimeout(() => setSlowLoading(true), 6000);
+    return () => window.clearTimeout(t);
+  }, [loading]);
 
   useEffect(() => {
     if (!themeMenuOpen) return;
@@ -394,13 +404,39 @@ export const App: React.FC = () => {
       {/* Single Semantic <main> Landmark */}
       <main className="flex-1">
         {loading ? (
-          <div className="max-w-xl mx-auto px-4 py-24 text-center">
-            <p className="font-display text-2xl text-[var(--fg-primary)]">Открываем Гримуар...</p>
-            <p className="text-xs text-[var(--fg-muted)] mt-2">Загрузка 58 книг, 524 заклинаний и справочников снаряжения</p>
+          <div className="max-w-xl mx-auto px-4 py-24 text-center space-y-4">
+            <div>
+              <p className="font-display text-2xl text-[var(--fg-primary)]">Открываем Гримуар...</p>
+              <p className="text-xs text-[var(--fg-muted)] mt-2">Загрузка 58 книг, 524 заклинаний и справочников снаряжения</p>
+            </div>
+            {slowLoading && (
+              <div className="pt-2 space-y-2">
+                <p className="text-xs text-[var(--fg-secondary)]">
+                  Загрузка идёт дольше обычного (возможен нестабильный интернет или VPN).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="btn-chamfer btn-chamfer-sm text-xs"
+                >
+                  Перезагрузить страницу
+                </button>
+              </div>
+            )}
           </div>
         ) : error ? (
-          <div className="max-w-xl mx-auto px-4 py-24 text-center">
+          <div className="max-w-xl mx-auto px-4 py-24 text-center space-y-4">
             <p className="text-sm text-[var(--status-danger)]">{error}</p>
+            <button
+              type="button"
+              onClick={() => {
+                useAppStore.setState({ loading: true, error: null });
+                init();
+              }}
+              className="btn-chamfer btn-chamfer-primary btn-chamfer-sm text-xs"
+            >
+              Повторить загрузку
+            </button>
           </div>
         ) : (
           <>
