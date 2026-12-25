@@ -1096,7 +1096,7 @@ export const DmTableView: React.FC = () => {
                 ['overview', 'Сводка', 'users'],
                 ['stats', 'Статы', 'shield'],
                 ['inventory', 'Рюкзак', 'pack'],
-                ['lore', 'История', 'book'],
+                ['lore', 'Умения', 'book'],
                 ['spells', 'Бой и магия', 'spark']
               ] as const
             ).map(([mode, label, iconName]) => (

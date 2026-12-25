@@ -79,6 +79,8 @@ export const DmPartyCard: React.FC<DmPartyCardProps> = ({
   const [concInput, setConcInput] = useState('');
   const [editingBackstory, setEditingBackstory] = useState(false);
   const [backstoryDraft, setBackstoryDraft] = useState('');
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [expandedFeatureKey, setExpandedFeatureKey] = useState<string | null>(null);
 
   const cls = compendium.classes.find((c) => c.slug === hero.classSlug);
   const race = compendium.races.find((r) => r.slug === hero.raceSlug);
@@ -252,33 +254,36 @@ export const DmPartyCard: React.FC<DmPartyCardProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                onSaveHero(
-                  { ...hero, inspiration: !hero.inspiration },
-                  hero.inspiration ? 'потратил Вдохновение' : 'получил Вдохновение Мастера'
-                )
-              }
-              title="Выдать / снять Вдохновение"
-              className={`p-1 cursor-pointer ${
-                hero.inspiration
-                  ? 'text-[var(--accent-bronze)]'
-                  : 'text-[var(--fg-muted)] opacity-40 hover:opacity-100'
-              }`}
-            >
-              <Icon name="star" className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onRemoveFromTable(hero)}
-              title="Убрать героя со Стола Мастера (из библиотеки не удаляется)"
-              aria-label={`Убрать ${hero.name} со стола`}
-              className="p-1 rounded text-[var(--fg-muted)] opacity-50 hover:opacity-100 hover:text-[var(--status-danger)] cursor-pointer"
-            >
-              <Icon name="close" className="w-4 h-4" />
-            </button>
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  onSaveHero(
+                    { ...hero, inspiration: !hero.inspiration },
+                    hero.inspiration ? 'потратил Вдохновение' : 'получил Вдохновение Мастера'
+                  )
+                }
+                title={hero.inspiration ? 'Вдохновение активно (клик — потратить)' : 'Выдать Вдохновение Мастера'}
+                className={`inline-flex items-center gap-1 rounded-md cursor-pointer transition-colors ${
+                  hero.inspiration
+                    ? 'px-2 py-0.5 bg-[var(--accent-bronze)] text-[var(--accent-ink)] text-[11px] font-bold shadow-sm'
+                    : 'p-1 text-[var(--fg-muted)] opacity-50 hover:opacity-100 hover:text-[var(--accent-bronze)]'
+                }`}
+              >
+                <Icon name="star" className="w-3.5 h-3.5" />
+                {hero.inspiration && <span>Вдохн.</span>}
+              </button>
+              <button
+                type="button"
+                onClick={() => onRemoveFromTable(hero)}
+                title="Убрать героя со Стола Мастера (из библиотеки не удаляется)"
+                aria-label={`Убрать ${hero.name} со стола`}
+                className="p-1 rounded text-[var(--fg-muted)] opacity-50 hover:opacity-100 hover:text-[var(--status-danger)] cursor-pointer"
+              >
+                <Icon name="close" className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -368,31 +373,33 @@ export const DmPartyCard: React.FC<DmPartyCardProps> = ({
                   />
                 </div>
 
-                {/* Right (6/12): AC / Spell DC + Speed & Darkvision */}
-                <div className="col-span-6 flex flex-col justify-between gap-2.5">
+                {/* Right (6/12): Compact AC + Speed, Darkvision & Initiative */}
+                <div className="col-span-6 flex flex-col justify-between gap-2">
                   <div
                     title={ac.breakdown}
-                    className="flex-1 rounded-xl bg-[var(--bg-canvas)]/75 border border-[var(--border-strong)] px-2.5 py-2 flex flex-col items-center justify-center text-center"
+                    className="rounded-xl bg-[var(--bg-canvas)]/75 border border-[var(--border-strong)] px-3 py-2 flex flex-col items-center justify-center text-center"
                   >
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
-                      <Icon name="shield" className="w-3.5 h-3.5 text-[var(--accent-bronze)]" />
-                      <span>КД</span>
-                    </span>
-                    <span className="text-3xl font-extrabold leading-none text-[var(--fg-primary)] mt-1">
-                      {ac.total}
-                    </span>
+                    <div className="inline-flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                        <Icon name="shield" className="w-3.5 h-3.5 text-[var(--accent-bronze)]" />
+                        <span>КД</span>
+                      </span>
+                      <span className="text-2xl font-extrabold leading-none text-[var(--fg-primary)]">
+                        {ac.total}
+                      </span>
+                    </div>
                     {spStats && (
                       <span
                         title="Сложность спасбросков от заклинаний героя"
-                        className="text-xs font-bold text-[var(--accent-bronze)] mt-1.5 whitespace-nowrap"
+                        className="text-[11px] font-bold text-[var(--accent-bronze)] mt-1 whitespace-nowrap"
                       >
                         Сл чар {spStats.dc}
                       </span>
                     )}
                   </div>
 
-                  {/* Speed, Darkvision & Exhaustion neatly tucked beside portrait */}
-                  <div className="space-y-1.5 px-1 text-sm text-[var(--fg-secondary)]">
+                  {/* Speed, Darkvision, Initiative & Exhaustion neatly tucked beside portrait */}
+                  <div className="space-y-1.5 px-1 text-[13px] text-[var(--fg-secondary)]">
                     <div className="flex items-center gap-1.5">
                       <Icon name="boot" className="w-4 h-4 text-[var(--accent-bronze)] shrink-0" />
                       <strong className="text-[var(--fg-primary)] truncate">{hero.speed} фт</strong>
@@ -401,6 +408,13 @@ export const DmPartyCard: React.FC<DmPartyCardProps> = ({
                       <Icon name="eye" className="w-4 h-4 text-[var(--accent-bronze)] shrink-0" />
                       <strong className="text-[var(--fg-primary)] truncate">
                         {hero.darkvision > 0 ? `ТЗ ${hero.darkvision} фт` : 'Обычное'}
+                      </strong>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Icon name="bolt" className="w-3.5 h-3.5 text-[var(--accent-bronze)] shrink-0" />
+                      <span className="text-[var(--fg-muted)] text-xs">Иниц</span>
+                      <strong className="text-[var(--fg-primary)]">
+                        {formatSigned(abilityMod(hero.abilities.dex) + (hero.initiativeBonus || 0))}
                       </strong>
                     </div>
                     {hero.exhaustion > 0 && (
@@ -758,6 +772,146 @@ export const DmPartyCard: React.FC<DmPartyCardProps> = ({
                       ОК
                     </button>
                   </form>
+                </div>
+              )}
+            </div>
+
+            {/* Collapsible Story & Roleplay Drawer inside Summary (1 clean row when closed) */}
+            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] text-xs">
+              <button
+                type="button"
+                onClick={() => setStoryOpen((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer group"
+              >
+                <span className="text-[var(--fg-secondary)] truncate">
+                  <strong className="text-[var(--fg-primary)] font-semibold">{bg?.nameRu || hero.backgroundSlug}</strong>
+                  {alignMeta && (
+                    <>
+                      <span className="mx-1.5 text-[var(--fg-muted)]">·</span>
+                      <span>{alignMeta.nameRu}</span>
+                    </>
+                  )}
+                </span>
+                <span className="text-[11px] font-bold text-[var(--accent-bronze)] shrink-0 group-hover:underline">
+                  {storyOpen ? 'Свернуть ▴' : 'История ▾'}
+                </span>
+              </button>
+
+              {storyOpen && (
+                <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] max-h-[280px] overflow-y-auto space-y-2.5 pr-0.5">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                        История героя
+                      </span>
+                      {!editingBackstory && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBackstoryDraft(hero.notes?.backstory || '');
+                            setEditingBackstory(true);
+                          }}
+                          className="text-[11px] font-semibold text-[var(--accent-bronze)] hover:underline cursor-pointer"
+                        >
+                          {hero.notes?.backstory ? 'Изменить' : '+ Добавить'}
+                        </button>
+                      )}
+                    </div>
+
+                    {editingBackstory ? (
+                      <div className="space-y-1.5">
+                        <textarea
+                          value={backstoryDraft}
+                          onChange={(e) => setBackstoryDraft(e.target.value)}
+                          rows={3}
+                          autoFocus
+                          placeholder="Сюжетная предыстория героя, цели, враги, зацепки..."
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs text-[var(--fg-primary)] leading-relaxed resize-y"
+                        />
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingBackstory(false)}
+                            className="px-2 py-1 text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg-primary)] cursor-pointer"
+                          >
+                            Отмена
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSaveHero(
+                                { ...hero, notes: { ...hero.notes, backstory: backstoryDraft.trim() } },
+                                'обновлена история героя'
+                              );
+                              setEditingBackstory(false);
+                            }}
+                            className="btn-chamfer btn-chamfer-primary btn-chamfer-sm text-[11px]"
+                          >
+                            Сохранить
+                          </button>
+                        </div>
+                      </div>
+                    ) : hero.notes?.backstory ? (
+                      <p className="text-xs text-[var(--fg-primary)] leading-relaxed whitespace-pre-line">
+                        {hero.notes.backstory}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-[var(--fg-muted)] italic">
+                        Пока не заполнена — нажми «+ Добавить» или заполни в листе.
+                      </p>
+                    )}
+                  </div>
+
+                  {hero.appearance &&
+                    Object.values(hero.appearance).some((v) => Boolean(v && v.trim())) && (
+                      <div className="pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--fg-secondary)]">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)] block mb-0.5">
+                          Внешность
+                        </span>
+                        {[
+                          hero.appearance.age && `Возраст: ${hero.appearance.age}`,
+                          hero.appearance.height && `Рост: ${hero.appearance.height}`,
+                          hero.appearance.weight && `Вес: ${hero.appearance.weight}`,
+                          hero.appearance.eyes && `Глаза: ${hero.appearance.eyes}`,
+                          hero.appearance.hair && `Волосы: ${hero.appearance.hair}`
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    )}
+
+                  {hero.notes?.personality && (
+                    <div className="pt-2 border-t border-[var(--border-subtle)]">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Характер</div>
+                      <p className="mt-0.5 text-xs text-[var(--fg-secondary)] leading-relaxed">{hero.notes.personality}</p>
+                    </div>
+                  )}
+                  {hero.notes?.ideals && (
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Идеалы</div>
+                      <p className="mt-0.5 text-xs text-[var(--fg-secondary)] leading-relaxed">{hero.notes.ideals}</p>
+                    </div>
+                  )}
+                  {hero.notes?.bonds && (
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Привязанности</div>
+                      <p className="mt-0.5 text-xs text-[var(--fg-secondary)] leading-relaxed">{hero.notes.bonds}</p>
+                    </div>
+                  )}
+                  {hero.notes?.flaws && (
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Слабости</div>
+                      <p className="mt-0.5 text-xs text-[var(--fg-secondary)] leading-relaxed">{hero.notes.flaws}</p>
+                    </div>
+                  )}
+                  {hero.notes?.sessionNotes && (
+                    <div className="pt-2 border-t border-[var(--border-subtle)]">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Заметки игрока</div>
+                      <p className="mt-0.5 text-xs text-[var(--fg-secondary)] italic leading-relaxed">
+                        «{hero.notes.sessionNotes}»
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1191,161 +1345,115 @@ export const DmPartyCard: React.FC<DmPartyCardProps> = ({
         )}
 
         {/* ================================================================
-            MODE 4: LORE / HISTORY (Биография, предыстория, характер и заметки)
+            MODE 4: FEATURES & TRAITS (Умения расы, класса, подкласса и черты)
             ================================================================ */}
-        {viewMode === 'lore' && (
-          <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] space-y-3 text-xs">
-            {/* Calm unified Background · Alignment row (no arbitrary color contrast) */}
-            <div className="text-xs font-semibold text-[var(--fg-secondary)]">
-              <span className="text-[var(--fg-primary)]">{bg?.nameRu || hero.backgroundSlug}</span>
-              {alignMeta && (
-                <>
-                  <span className="mx-1.5 text-[var(--fg-muted)]">·</span>
-                  <span>{alignMeta.nameRu}</span>
-                </>
-              )}
-            </div>
+        {viewMode === 'lore' && (() => {
+          const featureItems: { key: string; source: string; title: string; body: string }[] = [];
+          const seenTitles = new Set<string>();
 
-            {/* Scrollable Roleplay & Backstory Feed */}
-            <div className="max-h-[340px] overflow-y-auto space-y-3 pr-0.5">
-              {/* Hero Story / Backstory FIRST & editable inline by DM */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
-                    История героя
-                  </span>
-                  {!editingBackstory && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBackstoryDraft(hero.notes?.backstory || '');
-                        setEditingBackstory(true);
-                      }}
-                      className="text-[11px] font-semibold text-[var(--accent-bronze)] hover:underline cursor-pointer"
-                    >
-                      {hero.notes?.backstory ? 'Изменить' : '+ Добавить'}
-                    </button>
-                  )}
-                </div>
+          for (let i = 0; i < (hero.traitsAndFeatures || []).length; i++) {
+            const tf = hero.traitsAndFeatures[i];
+            const norm = tf.title.trim().toLowerCase();
+            if (seenTitles.has(norm)) continue;
+            seenTitles.add(norm);
+            featureItems.push({
+              key: `tf_${i}_${tf.title}`,
+              source: tf.source || 'Умение',
+              title: tf.title,
+              body: tf.body
+            });
+          }
 
-                {editingBackstory ? (
-                  <div className="space-y-1.5">
-                    <textarea
-                      value={backstoryDraft}
-                      onChange={(e) => setBackstoryDraft(e.target.value)}
-                      rows={4}
-                      autoFocus
-                      placeholder="Сюжетная предыстория героя, цели, враги, зацепки..."
-                      className="w-full px-2.5 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-xs text-[var(--fg-primary)] leading-relaxed resize-y"
-                    />
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setEditingBackstory(false)}
-                        className="px-2 py-1 text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg-primary)] cursor-pointer"
-                      >
-                        Отмена
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSaveHero(
-                            { ...hero, notes: { ...hero.notes, backstory: backstoryDraft.trim() } },
-                            'обновлена история героя'
-                          );
-                          setEditingBackstory(false);
-                        }}
-                        className="btn-chamfer btn-chamfer-primary btn-chamfer-sm text-[11px]"
-                      >
-                        Сохранить
-                      </button>
-                    </div>
-                  </div>
-                ) : hero.notes?.backstory ? (
-                  <p className="text-xs text-[var(--fg-primary)] leading-relaxed whitespace-pre-line">
-                    {hero.notes.backstory}
-                  </p>
-                ) : (
-                  <p className="text-xs text-[var(--fg-muted)] italic">
-                    Пока не заполнена. Игрок может вписать её в листе, или ты можешь добавить заметку сюда.
-                  </p>
-                )}
+          for (const fSlug of hero.featSlugs || []) {
+            const feat = compendium.feats.find((f) => f.slug === fSlug);
+            if (!feat) continue;
+            const norm = feat.nameRu.trim().toLowerCase();
+            if (seenTitles.has(norm)) continue;
+            seenTitles.add(norm);
+            featureItems.push({
+              key: `feat_${fSlug}`,
+              source: 'Черта',
+              title: feat.nameRu,
+              body: feat.summary || ''
+            });
+          }
+
+          if (bg?.feature) {
+            const norm = bg.feature.title.trim().toLowerCase();
+            if (!seenTitles.has(norm)) {
+              seenTitles.add(norm);
+              featureItems.push({
+                key: `bg_${bg.slug}`,
+                source: bg.nameRu,
+                title: bg.feature.title,
+                body: bg.feature.body
+              });
+            }
+          }
+
+          return (
+            <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
+              <div className="flex items-center justify-between text-[11px] text-[var(--fg-muted)]">
+                <span className="font-bold uppercase tracking-wider">Умения расы и класса</span>
+                <span className="tabular font-semibold">{featureItems.length}</span>
               </div>
 
-              {/* Appearance (if filled) */}
-              {hero.appearance &&
-                Object.values(hero.appearance).some((v) => Boolean(v && v.trim())) && (
-                  <div className="pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--fg-secondary)]">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)] block mb-0.5">
-                      Внешность
-                    </span>
-                    {[
-                      hero.appearance.age && `Возраст: ${hero.appearance.age}`,
-                      hero.appearance.height && `Рост: ${hero.appearance.height}`,
-                      hero.appearance.weight && `Вес: ${hero.appearance.weight}`,
-                      hero.appearance.eyes && `Глаза: ${hero.appearance.eyes}`,
-                      hero.appearance.hair && `Волосы: ${hero.appearance.hair}`
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </div>
+              <div className="max-h-[340px] overflow-y-auto space-y-1.5 pr-0.5">
+                {featureItems.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-[var(--fg-muted)]">
+                    Умения пока не добавлены
+                  </p>
+                ) : (
+                  featureItems.map((item) => {
+                    const isOpen = expandedFeatureKey === item.key;
+                    return (
+                      <div
+                        key={item.key}
+                        className="rounded-lg bg-[var(--bg-canvas)]/65 border border-[var(--border-subtle)] overflow-hidden"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setExpandedFeatureKey(isOpen ? null : item.key)}
+                          className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-hover)]/60 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-semibold text-[var(--fg-primary)] truncate">
+                              {item.title}
+                            </div>
+                            <div className="text-[11px] text-[var(--fg-muted)] truncate">{item.source}</div>
+                          </div>
+                          <span className="text-xs text-[var(--fg-muted)] shrink-0">{isOpen ? '▴' : '▾'}</span>
+                        </button>
+                        {isOpen && item.body && (
+                          <div className="px-2.5 pb-2.5 pt-1 border-t border-[var(--border-subtle)]/70 text-xs text-[var(--fg-secondary)] leading-relaxed whitespace-pre-line">
+                            {item.body}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
 
-              {hero.notes?.personality && (
-                <div className="pt-2 border-t border-[var(--border-subtle)]">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Характер</div>
-                  <p className="mt-0.5 text-xs text-[var(--fg-secondary)] leading-relaxed">{hero.notes.personality}</p>
-                </div>
-              )}
-              {hero.notes?.ideals && (
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Идеалы</div>
-                  <p className="mt-0.5 text-xs text-[var(--fg-secondary)] leading-relaxed">{hero.notes.ideals}</p>
-                </div>
-              )}
-              {hero.notes?.bonds && (
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Привязанности</div>
-                  <p className="mt-0.5 text-xs text-[var(--fg-secondary)] leading-relaxed">{hero.notes.bonds}</p>
-                </div>
-              )}
-              {hero.notes?.flaws && (
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Слабости</div>
-                  <p className="mt-0.5 text-xs text-[var(--fg-secondary)] leading-relaxed">{hero.notes.flaws}</p>
-                </div>
-              )}
-              {bg?.feature && (
-                <div className="pt-2 border-t border-[var(--border-subtle)]">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-bronze)]">
-                    Умение: {bg.feature.title}
+                {(hero.languages.length > 0 || hero.toolProficiencies.length > 0) && (
+                  <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1 text-xs text-[var(--fg-muted)]">
+                    {hero.languages.length > 0 && (
+                      <div>
+                        <strong className="text-[var(--fg-secondary)]">Языки: </strong>
+                        {hero.languages.join(', ')}
+                      </div>
+                    )}
+                    {hero.toolProficiencies.length > 0 && (
+                      <div>
+                        <strong className="text-[var(--fg-secondary)]">Инструменты: </strong>
+                        {hero.toolProficiencies.join(', ')}
+                      </div>
+                    )}
                   </div>
-                  <p className="mt-0.5 text-xs text-[var(--fg-secondary)] leading-relaxed">{bg.feature.body}</p>
-                </div>
-              )}
-              {hero.languages.length > 0 && (
-                <div className="pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--fg-muted)]">
-                  <strong className="text-[var(--fg-secondary)]">Языки: </strong>
-                  {hero.languages.join(', ')}
-                </div>
-              )}
-              {hero.toolProficiencies.length > 0 && (
-                <div className="text-xs text-[var(--fg-muted)]">
-                  <strong className="text-[var(--fg-secondary)]">Инструменты: </strong>
-                  {hero.toolProficiencies.join(', ')}
-                </div>
-              )}
-              {hero.notes?.sessionNotes && (
-                <div className="pt-2 border-t border-[var(--border-subtle)]">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Заметки игрока</div>
-                  <p className="mt-0.5 text-xs text-[var(--fg-secondary)] italic leading-relaxed">
-                    «{hero.notes.sessionNotes}»
-                  </p>
-                </div>
-              )}
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* CARD FOOTER ACTION (Full-size standard .btn-chamfer for crisp desktop readability) */}
