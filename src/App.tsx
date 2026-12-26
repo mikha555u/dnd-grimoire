@@ -27,10 +27,15 @@ export const App: React.FC = () => {
     roomCode,
     roomRole,
     roomStatus,
+    roomHeroIds,
+    selectedRoomHeroId,
     setRoomModalOpen
   } = useAppStore();
 
   const isPlayerLocked = Boolean(roomCode && roomRole === 'player');
+  const visibleCharacters = isPlayerLocked
+    ? characters.filter((c) => !roomHeroIds.includes(c.id) || c.id === selectedRoomHeroId)
+    : characters;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
@@ -86,11 +91,11 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileMenuOpen]);
 
-  const activeHero = characters.find((c) => c.id === activeCharacterId) || characters[0] || null;
+  const activeHero = visibleCharacters.find((c) => c.id === activeCharacterId) || visibleCharacters[0] || null;
 
   const currentSectionLabel =
     view === 'library'
-      ? `Герои (${characters.length})`
+      ? `Герои (${visibleCharacters.length})`
       : view === 'wizard'
         ? 'Конструктор'
         : view === 'sheet'
@@ -98,8 +103,8 @@ export const App: React.FC = () => {
           : 'Стол Мастера';
 
   const handleOpenSheet = () => {
-    if (!activeCharacterId && characters[0]) {
-      useAppStore.getState().openCharacterSheet(characters[0].id);
+    if ((!activeCharacterId || !visibleCharacters.some((c) => c.id === activeCharacterId)) && visibleCharacters[0]) {
+      useAppStore.getState().openCharacterSheet(visibleCharacters[0].id);
     } else {
       setView('sheet');
     }
@@ -138,7 +143,7 @@ export const App: React.FC = () => {
                 view === 'library' ? 'btn-chamfer-primary' : ''
               }`}
             >
-              Герои ({characters.length})
+              Герои ({visibleCharacters.length})
             </button>
 
             <button
@@ -151,7 +156,7 @@ export const App: React.FC = () => {
               Конструктор
             </button>
 
-            {characters.length > 0 && (
+            {visibleCharacters.length > 0 && (
               <button
                 type="button"
                 onClick={handleOpenSheet}
@@ -334,7 +339,7 @@ export const App: React.FC = () => {
                   <Icon name="book" className="w-4 h-4 shrink-0 opacity-80" />
                   <span>Герои</span>
                 </span>
-                <span className="tabular text-[11px] opacity-80">{characters.length}</span>
+                <span className="tabular text-[11px] opacity-80">{visibleCharacters.length}</span>
               </button>
 
               <button
@@ -356,7 +361,7 @@ export const App: React.FC = () => {
                 <span className="text-[11px] opacity-75">Новый герой</span>
               </button>
 
-              {characters.length > 0 && (
+              {visibleCharacters.length > 0 && (
                 <button
                   type="button"
                   onClick={handleOpenSheet}

@@ -27,8 +27,10 @@ export const RoomSyncModal: React.FC = () => {
     roomStatus,
     roomError,
     roomHeroIds,
+    selectedRoomHeroId,
     pendingJoinCode,
     setRoomMemberName,
+    selectRoomHero,
     createRoom,
     joinRoom,
     elevateToDm,
@@ -440,30 +442,45 @@ export const RoomSyncModal: React.FC = () => {
                 </p>
               ) : (
                 <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                  {syncedHeroes.map((hero) => (
-                    <div key={hero.id} className="py-2.5 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
-                          {hero.name}
+                  {syncedHeroes.map((hero) => {
+                    const isSelected = selectedRoomHeroId === hero.id;
+                    return (
+                      <div key={hero.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
+                            {hero.name}
+                          </div>
+                          {roomRole === 'dm' ? (
+                            <div className="text-[11px] text-[var(--fg-muted)] tabular">
+                              ХП {hero.currentHp}/{hero.maxHp}
+                              {hero.tempHp > 0 ? ` (+${hero.tempHp})` : ''} · {hero.level} ур.
+                              {hero.playerName ? ` · ${hero.playerName}` : ''}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-[var(--fg-muted)] truncate">
+                              {hero.playerName ? `Игрок: ${hero.playerName}` : 'Персонаж комнаты'}
+                            </div>
+                          )}
                         </div>
-                        <div className="text-[11px] text-[var(--fg-muted)] tabular">
-                          ХП {hero.currentHp}/{hero.maxHp}
-                          {hero.tempHp > 0 ? ` (+${hero.tempHp})` : ''} · {hero.level} ур.
-                          {hero.playerName ? ` · ${hero.playerName}` : ''}
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (roomRole === 'player') {
+                              selectRoomHero(hero.id);
+                            } else {
+                              openCharacterSheet(hero.id);
+                            }
+                            setRoomModalOpen(false);
+                          }}
+                          className={`btn-chamfer btn-chamfer-sm text-xs shrink-0 ${
+                            roomRole === 'player' && isSelected ? 'btn-chamfer-primary' : ''
+                          }`}
+                        >
+                          {roomRole === 'player' ? (isSelected ? 'Открыть лист' : 'Выбрать') : 'Открыть лист'}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          openCharacterSheet(hero.id);
-                          setRoomModalOpen(false);
-                        }}
-                        className="btn-chamfer btn-chamfer-sm text-xs shrink-0"
-                      >
-                        Открыть лист
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

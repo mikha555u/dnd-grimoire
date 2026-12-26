@@ -88,6 +88,7 @@ interface AppState {
   roomStatus: RoomStatus;
   roomError: string | null;
   roomHeroIds: string[];
+  selectedRoomHeroId: string | null;
   roomModalOpen: boolean;
   pendingJoinCode: string | null;
   dmSyncRevision: number;
@@ -101,6 +102,7 @@ interface AppState {
   setRoomModalOpen: (open: boolean) => void;
   setRoomDbUrl: (url: string) => void;
   setRoomMemberName: (name: string) => void;
+  selectRoomHero: (heroId: string) => void;
   createRoom: (dmPin?: string, heroIdsToShare?: string[]) => Promise<boolean>;
   joinRoom: (code: string, role?: RoomRole, dmPin?: string) => Promise<boolean>;
   elevateToDm: (dmPin: string) => Promise<boolean>;
@@ -462,6 +464,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   roomStatus: 'offline',
   roomError: null,
   roomHeroIds: [],
+  selectedRoomHeroId: null,
   roomModalOpen: false,
   pendingJoinCode: null,
   dmSyncRevision: 0,
@@ -570,6 +573,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       const hero = characters.find((c) => c.id === activeCharacterId);
       activeRoomClient.announceMember(saved || (roomRole === 'dm' ? 'Мастер' : 'Игрок'), roomRole, hero?.name || null).catch(() => {});
     }
+  },
+
+  selectRoomHero: (heroId) => {
+    const code = get().roomCode;
+    if (code) {
+      try {
+        localStorage.setItem(`grimoire-room-hero-${code}`, heroId);
+      } catch {
+        // ignore
+      }
+    }
+    set({ selectedRoomHeroId: heroId });
+    get().openCharacterSheet(heroId);
   },
 
   createRoom: async (rawPin, heroIdsToShare) => {
@@ -781,8 +797,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         )
         .catch(() => {});
       saveLastRoomSession({ code, role, dmPin: role === 'dm' ? pin : undefined });
+      let savedHeroId: string | null = null;
+      try {
+        savedHeroId = localStorage.getItem(`grimoire-room-hero-${code}`);
+      } catch {
+        savedHeroId = null;
+      }
       set((s) => ({
         roomDmPin: role === 'dm' ? pin : null,
+        selectedRoomHeroId: role === 'player' ? savedHeroId : null,
         view: role === 'player' && s.view === 'dm-table' ? 'library' : s.view
       }));
       get().pushTableLog('Комната', `Подключение к столу ${code} (${role === 'dm' ? 'Мастер' : 'Игрок'})`);
@@ -851,7 +874,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       roomMembers: [],
       roomStatus: 'offline',
       roomError: null,
-      roomHeroIds: []
+      roomHeroIds: [],
+      selectedRoomHeroId: null
     });
     if (prevCode) {
       get().pushTableLog('Комната', `Отключено от стола ${prevCode} (активен офлайн-режим)`);
@@ -869,8 +893,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!hero) return;
     try {
       await activeRoomClient.pushHeroUpdate(hero, 'подключён к столу');
+      const code = get().roomCode;
+      if (code && get().roomRole === 'player') {
+        try {
+          localStorage.setItem(`grimoire-room-hero-${code}`, heroId);
+        } catch {
+          // ignore
+        }
+      }
       set((s) => ({
-        roomHeroIds: s.roomHeroIds.includes(heroId) ? s.roomHeroIds : [...s.roomHeroIds, heroId]
+        roomHeroIds: s.roomHeroIds.includes(heroId) ? s.roomHeroIds : [...s.roomHeroIds, heroId],
+        selectedRoomHeroId: s.roomRole === 'player' ? heroId : s.selectedRoomHeroId
       }));
     } catch (err: unknown) {
       set({
@@ -941,8 +974,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeRoomClient.pushHeroUpdate(updated, logEvent).catch(() => {
         set({ roomStatus: 'reconnecting' });
       });
+      const code = get().roomCode;
+      if (code && get().roomRole === 'player') {
+        try {
+          localStorage.setItem(`grimoire-room-hero-${code}`, updated.id);
+        } catch {
+          // ignore
+        }
+      }
       set((s) => ({
-        roomHeroIds: s.roomHeroIds.includes(updated.id) ? s.roomHeroIds : [...s.roomHeroIds, updated.id]
+        roomHeroIds: s.roomHeroIds.includes(updated.id) ? s.roomHeroIds : [...s.roomHeroIds, updated.id],
+        selectedRoomHeroId: s.roomRole === 'player' ? updated.id : s.selectedRoomHeroId
       }));
     }
   },
@@ -987,8 +1029,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       for (const sheet of sheets) {
         activeRoomClient.pushHeroUpdate(sheet, 'импортирован из JSON').catch(() => {});
       }
+      const firstId = sheets[0]?.id || null;
+      const code = get().roomCode;
+      if (code && firstId && get().roomRole === 'player') {
+        try {
+          localStorage.setItem(`grimoire-room-hero-${code}`, firstId);
+        } catch {
+          // ignore
+        }
+      }
       set((s) => ({
-        roomHeroIds: Array.from(new Set([...s.roomHeroIds, ...sheets.map((x) => x.id)]))
+        roomHeroIds: Array.from(new Set([...s.roomHeroIds, ...sheets.map((x) => x.id)])),
+        selectedRoomHeroId: s.roomRole === 'player' && firstId ? firstId : s.selectedRoomHeroId
       }));
     }
   },

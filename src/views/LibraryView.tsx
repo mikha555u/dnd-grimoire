@@ -14,8 +14,18 @@ export const LibraryView: React.FC = () => {
     deleteCharacter,
     loadDemoParty,
     importCharactersBatch,
-    setView
+    setView,
+    roomCode,
+    roomRole,
+    roomHeroIds,
+    selectedRoomHeroId,
+    setRoomModalOpen
   } = useAppStore();
+
+  const isPlayerInRoom = Boolean(roomCode && roomRole === 'player');
+  const visibleCharacters = isPlayerInRoom
+    ? characters.filter((c) => !roomHeroIds.includes(c.id) || c.id === selectedRoomHeroId)
+    : characters;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
@@ -96,14 +106,14 @@ export const LibraryView: React.FC = () => {
             Импорт JSON / LSS
           </button>
 
-          {characters.length > 0 && (
+          {visibleCharacters.length > 0 && (
             <button
               type="button"
               onClick={handleExportAll}
               className="btn-chamfer text-xs"
             >
               <Icon name="download" className="w-4 h-4" />
-              Бэкап всех ({characters.length})
+              Бэкап всех ({visibleCharacters.length})
             </button>
           )}
 
@@ -132,61 +142,93 @@ export const LibraryView: React.FC = () => {
       )}
 
       <section className="mt-10">
-        {characters.length === 0 ? (
-          <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-8 sm:p-12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-            <div className="max-w-lg">
-              <h2 className="font-display text-2xl font-semibold text-[var(--fg-primary)]">
-                В локальном хранилище пока нет героев
-              </h2>
-              <p className="mt-2 text-sm text-[var(--fg-secondary)] leading-relaxed">
-                Собери нового героя с нуля за пару минут, загрузи свой файл JSON (поддерживаются файлы Гримуара и экспорт из Long Story Short) или разверни готовый отряд 5-го уровня для теста Стола Мастера.
-              </p>
+        {visibleCharacters.length === 0 ? (
+          isPlayerInRoom ? (
+            <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-8 sm:p-12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+              <div className="max-w-lg">
+                <h2 className="font-display text-2xl font-semibold text-[var(--fg-primary)]">
+                  Выбери своего героя в комнате {roomCode}
+                </h2>
+                <p className="mt-2 text-sm text-[var(--fg-secondary)] leading-relaxed">
+                  Чужие персонажи скрыты, чтобы не спойлерить расу, класс и характеристики отряда. Открой окно комнаты и выбери своего героя — или создай нового в Конструкторе.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRoomModalOpen(true)}
+                  className="btn-chamfer btn-chamfer-primary text-xs"
+                >
+                  <Icon name="users" className="w-4 h-4" />
+                  Выбрать героя в комнате
+                </button>
+                <button
+                  type="button"
+                  onClick={startNewWizard}
+                  className="btn-chamfer text-xs"
+                >
+                  Открыть конструктор
+                </button>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={loadDemoParty}
-                className="btn-chamfer text-xs"
-              >
-                <Icon name="users" className="w-4 h-4" />
-                Загрузить демо-отряд (4 героя)
-              </button>
-              <button
-                type="button"
-                onClick={startNewWizard}
-                className="btn-chamfer btn-chamfer-primary text-xs"
-              >
-                Открыть конструктор
-              </button>
+          ) : (
+            <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-8 sm:p-12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+              <div className="max-w-lg">
+                <h2 className="font-display text-2xl font-semibold text-[var(--fg-primary)]">
+                  В локальном хранилище пока нет героев
+                </h2>
+                <p className="mt-2 text-sm text-[var(--fg-secondary)] leading-relaxed">
+                  Собери нового героя с нуля за пару минут, загрузи свой файл JSON (поддерживаются файлы Гримуара и экспорт из Long Story Short) или разверни готовый отряд 5-го уровня для теста Стола Мастера.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={loadDemoParty}
+                  className="btn-chamfer text-xs"
+                >
+                  <Icon name="users" className="w-4 h-4" />
+                  Загрузить демо-отряд (4 героя)
+                </button>
+                <button
+                  type="button"
+                  onClick={startNewWizard}
+                  className="btn-chamfer btn-chamfer-primary text-xs"
+                >
+                  Открыть конструктор
+                </button>
+              </div>
             </div>
-          </div>
+          )
         ) : (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
               <h2 className="font-display text-2xl font-semibold text-[var(--fg-primary)]">
-                Сохранённые персонажи ({characters.length})
+                {isPlayerInRoom ? `Твои персонажи (${visibleCharacters.length})` : `Сохранённые персонажи (${visibleCharacters.length})`}
               </h2>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={loadDemoParty}
-                  className="text-xs text-[var(--fg-muted)] hover:text-[var(--fg-primary)] underline underline-offset-4"
-                >
-                  + Добавить демо-отряд 5 ур.
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setView('dm-table')}
-                  className="btn-chamfer btn-chamfer-sm text-xs"
-                >
-                  <Icon name="users" className="w-4 h-4" />
-                  Открыть всех на Столе Мастера
-                </button>
-              </div>
+              {!isPlayerInRoom && (
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={loadDemoParty}
+                    className="text-xs text-[var(--fg-muted)] hover:text-[var(--fg-primary)] underline underline-offset-4"
+                  >
+                    + Добавить демо-отряд 5 ур.
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView('dm-table')}
+                    className="btn-chamfer btn-chamfer-sm text-xs"
+                  >
+                    <Icon name="users" className="w-4 h-4" />
+                    Открыть всех на Столе Мастера
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {characters.map((hero) => {
+              {visibleCharacters.map((hero) => {
                 const cls = compendium.classes.find((c) => c.slug === hero.classSlug);
                 const race = compendium.races.find((r) => r.slug === hero.raceSlug);
                 const ac = computeArmorClass(hero, compendium).total;
