@@ -398,6 +398,15 @@ export class FirebaseRoomClient {
     }
   };
 
+  private readonly onPageHide = () => {
+    if (!this.closed && this.currentMember) {
+      fetch(this.roomUrl(`members/${encodeURIComponent(this.deviceId)}`), {
+        method: 'DELETE',
+        keepalive: true
+      }).catch(() => {});
+    }
+  };
+
   constructor(dbUrl: string, code: string, callbacks: RoomSyncCallbacks) {
     this.dbUrl = normalizeFirebaseDbUrl(dbUrl);
     this.code = normalizeRoomCode(code);
@@ -547,6 +556,7 @@ export class FirebaseRoomClient {
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('online', this.onOnline);
+      window.addEventListener('pagehide', this.onPageHide);
     }
 
     this.openEventSource();
@@ -592,6 +602,37 @@ export class FirebaseRoomClient {
 
   async refreshNow(): Promise<void> {
     await this.reconcileAndReconnect();
+  }
+
+  async removeMember(targetDeviceId: string): Promise<void> {
+    if (this.closed || !targetDeviceId) return;
+    if (this.roomCache.members) {
+      delete this.roomCache.members[targetDeviceId];
+      this.emitMembers();
+    }
+    await fetch(this.roomUrl(`members/${encodeURIComponent(targetDeviceId)}`), {
+      method: 'DELETE'
+    });
+  }
+
+  async pruneOfflineMembers(staleMs = 90_000): Promise<void> {
+    if (this.closed || !this.roomCache.members) return;
+    const now = Date.now();
+    const toRemove = Object.values(this.roomCache.members)
+      .filter((m) => m && m.deviceId !== this.deviceId && now - (m.lastSeen || 0) >= staleMs)
+      .map((m) => m.deviceId);
+    if (toRemove.length === 0) return;
+    const patchBody: Record<string, null> = {};
+    for (const id of toRemove) {
+      delete this.roomCache.members[id];
+      patchBody[id] = null;
+    }
+    this.emitMembers();
+    await fetch(this.roomUrl('members'), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patchBody)
+    });
   }
 
   private openEventSource(): void {
@@ -957,6 +998,7 @@ export class FirebaseRoomClient {
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.onOnline);
+      window.removeEventListener('pagehide', this.onPageHide);
     }
   }
 }

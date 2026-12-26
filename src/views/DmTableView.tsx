@@ -966,7 +966,7 @@ export const DmTableView: React.FC = () => {
               }`}
             />
             {roomCode
-              ? `Комната ${roomCode} · ${roomMembers.length || 1} в сети (QR и ссылка)`
+              ? `Комната ${roomCode} · ${Math.max(1, roomMembers.filter((m) => Date.now() - (m.lastSeen || 0) < 90_000).length)} в сети (QR и ссылка)`
               : 'Онлайн-комната и QR-код'}
           </button>
         </div>

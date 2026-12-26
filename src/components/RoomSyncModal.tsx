@@ -36,6 +36,8 @@ export const RoomSyncModal: React.FC = () => {
     elevateToDm,
     leaveRoom,
     refreshRoom,
+    removeRoomMember,
+    pruneOfflineRoomMembers,
     pushHeroToRoom,
     characters,
     openCharacterSheet,
@@ -285,9 +287,26 @@ export const RoomSyncModal: React.FC = () => {
             {/* Online Members & Name Bar */}
             <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]">
-                  Кто в комнате ({roomMembers.length})
-                </h3>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                    Кто в комнате ({roomMembers.length})
+                  </h3>
+                  {roomRole === 'dm' &&
+                    (() => {
+                      const offlineCount = roomMembers.filter(
+                        (m) => m.deviceId !== localDeviceId && Date.now() - (m.lastSeen || 0) >= 90_000
+                      ).length;
+                      return offlineCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => pruneOfflineRoomMembers()}
+                          className="text-[11px] font-semibold text-[var(--status-danger)] hover:underline cursor-pointer"
+                        >
+                          Убрать офлайн ({offlineCount})
+                        </button>
+                      ) : null;
+                    })()}
+                </div>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -338,6 +357,17 @@ export const RoomSyncModal: React.FC = () => {
                           {m.role === 'dm' ? 'Мастер' : m.heroName ? `· ${m.heroName}` : 'Игрок'}
                           {isMe ? ' (вы)' : ''}
                         </span>
+                        {roomRole === 'dm' && !isMe && (
+                          <button
+                            type="button"
+                            onClick={() => removeRoomMember(m.deviceId)}
+                            aria-label={`Удалить ${m.name} из списка`}
+                            title="Убрать из списка комнаты"
+                            className="ml-0.5 px-1 rounded text-[var(--fg-muted)] hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] cursor-pointer leading-none"
+                          >
+                            ×
+                          </button>
+                        )}
                       </span>
                     );
                   })}

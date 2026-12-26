@@ -108,6 +108,8 @@ interface AppState {
   elevateToDm: (dmPin: string) => Promise<boolean>;
   leaveRoom: () => void;
   refreshRoom: () => Promise<void>;
+  removeRoomMember: (deviceId: string) => Promise<void>;
+  pruneOfflineRoomMembers: () => Promise<void>;
   pushHeroToRoom: (heroId: string) => Promise<void>;
   pushDmState: (partial: Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'>) => void;
 
@@ -885,6 +887,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   refreshRoom: async () => {
     if (!activeRoomClient) return;
     await activeRoomClient.refreshNow();
+  },
+
+  removeRoomMember: async (deviceId) => {
+    if (!activeRoomClient || get().roomRole !== 'dm') return;
+    await activeRoomClient.removeMember(deviceId).catch(() => {});
+  },
+
+  pruneOfflineRoomMembers: async () => {
+    if (!activeRoomClient || get().roomRole !== 'dm') return;
+    await activeRoomClient.pruneOfflineMembers(90_000).catch(() => {});
   },
 
   pushHeroToRoom: async (heroId) => {
