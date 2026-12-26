@@ -2452,16 +2452,22 @@ export function compileCharacterFromDraft(draft: WizardDraft, compendium: Compen
     pushItem('Щит', 1, 6);
   }
 
-  // 4. Hit Points (Multi-level = HitDie + (level-1)*avgHitDie + level*(CON + Hill Dwarf + Tough + Draconic))
+  // 4. Hit Points (Multi-level = HitDie + (level-1)*avgHitDie + level*(CON + Hill Dwarf + Tough + Draconic) + Abyssal Tiefling)
   const conMod = abilityMod(abilities.con);
   const hillDwarfBonus = subrace?.code?.includes('hill') || subrace?.nameRu?.toLowerCase().includes('холмов') ? 1 : 0;
+  const abyssalTieflingBonus =
+    subrace?.code?.includes('бездн') ||
+    subrace?.code?.includes('abyss') ||
+    subrace?.nameRu?.toLowerCase().includes('бездн')
+      ? Math.max(1, Math.floor(level / 2))
+      : 0;
   const toughBonus = featSlugs.some((f) => f === 'крепкий' || f === 'tough') ? 2 : 0;
   const draconicBonus = cls.slug === 'sorcerer' && activeSubclassSlug?.includes('дракон') ? 1 : 0;
   const perLvlBonus = conMod + hillDwarfBonus + toughBonus + draconicBonus;
   const avgHitDie = Math.floor(cls.hitDie / 2) + 1;
   const lvl1Hp = Math.max(1, cls.hitDie + perLvlBonus);
   const higherHp = (level - 1) * Math.max(1, avgHitDie + perLvlBonus);
-  const maxHp = Math.max(level, lvl1Hp + higherHp);
+  const maxHp = Math.max(level, lvl1Hp + higherHp + abyssalTieflingBonus);
 
   // 5. Languages & Tools
   const LANG_CODE_RU: Record<string, string> = {

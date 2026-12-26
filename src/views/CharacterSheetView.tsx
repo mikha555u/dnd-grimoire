@@ -172,6 +172,8 @@ export const CharacterSheetView: React.FC = () => {
   const [dmgType, setDmgType] = useState<DamageTypeId | ''>('');
   const [editingCurrentHp, setEditingCurrentHp] = useState(false);
   const [directHpDraft, setDirectHpDraft] = useState('');
+  const [editingMaxHp, setEditingMaxHp] = useState(false);
+  const [directMaxHpDraft, setDirectMaxHpDraft] = useState('');
   const [editingTempHp, setEditingTempHp] = useState(false);
   const [directTempDraft, setDirectTempDraft] = useState('');
   const [liveHitDieRoll, setLiveHitDieRoll] = useState('5');
@@ -872,7 +874,60 @@ export const CharacterSheetView: React.FC = () => {
         <span className="inline-flex items-center gap-1.5">
           <Icon name="heart" className="w-3.5 h-3.5 text-[var(--fg-secondary)] shrink-0" />
           <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">Макс. хиты:</span>{' '}
-          <strong className="text-sm font-extrabold text-[var(--fg-primary)]">{effectiveMaxHp}</strong>
+          {editingMaxHp ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parsed = Math.max(1, Math.min(999, Math.round(Number(directMaxHpDraft) || hero.maxHp)));
+                const nextEffMax = Math.max(
+                  1,
+                  Math.floor((parsed + effectMods.maxHpBonus) * (hero.exhaustion >= 4 ? 0.5 : 1))
+                );
+                const wasFull = hero.currentHp === effectiveMaxHp;
+                const nextCurrent = wasFull ? nextEffMax : Math.min(hero.currentHp, nextEffMax);
+                saveCharacter({ ...hero, maxHp: parsed, currentHp: nextCurrent });
+                setEditingMaxHp(false);
+              }}
+              className="inline-flex items-center"
+            >
+              <input
+                type="number"
+                min={1}
+                max={999}
+                autoFocus
+                value={directMaxHpDraft}
+                onChange={(e) => setDirectMaxHpDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setEditingMaxHp(false);
+                }}
+                onBlur={() => {
+                  const parsed = Math.max(1, Math.min(999, Math.round(Number(directMaxHpDraft) || hero.maxHp)));
+                  const nextEffMax = Math.max(
+                    1,
+                    Math.floor((parsed + effectMods.maxHpBonus) * (hero.exhaustion >= 4 ? 0.5 : 1))
+                  );
+                  const wasFull = hero.currentHp === effectiveMaxHp;
+                  const nextCurrent = wasFull ? nextEffMax : Math.min(hero.currentHp, nextEffMax);
+                  saveCharacter({ ...hero, maxHp: parsed, currentHp: nextCurrent });
+                  setEditingMaxHp(false);
+                }}
+                aria-label="Изменить базовый максимум хитов"
+                className="w-16 px-1.5 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-sm font-extrabold text-[var(--fg-primary)] tabular"
+              />
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setDirectMaxHpDraft(String(hero.maxHp));
+                setEditingMaxHp(true);
+              }}
+              title="Нажмите, чтобы изменить базовый максимум хитов"
+              className="text-sm font-extrabold text-[var(--fg-primary)] hover:underline underline-offset-2 decoration-dotted cursor-pointer"
+            >
+              {effectiveMaxHp}
+            </button>
+          )}
           {effectMods.maxHpBonus > 0 ? ` (+${effectMods.maxHpBonus} эффект)` : ''}
         </span>
         <button

@@ -197,6 +197,14 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
   const subraceObj = hero.subraceCode ? raceObj?.subraces.find((s) => s.code === hero.subraceCode) : null;
   const hillDwarfPerLvl =
     subraceObj?.code?.includes('hill') || subraceObj?.nameRu?.toLowerCase().includes('холмов') ? 1 : 0;
+  const isAbyssalTiefling = Boolean(
+    subraceObj?.code?.includes('бездн') ||
+      subraceObj?.code?.includes('abyss') ||
+      subraceObj?.nameRu?.toLowerCase().includes('бездн')
+  );
+  const abyssalGain = isAbyssalTiefling
+    ? Math.max(1, Math.floor(nextTotalLevel / 2)) - Math.max(1, Math.floor(hero.level / 2))
+    : 0;
   const hadTough = hero.featSlugs.some((f) => f === 'крепкий' || f === 'tough');
   const takingToughNow =
     !hadTough && getsAsi && asiMode === 'feat' && (chosenFeatSlug === 'крепкий' || chosenFeatSlug === 'tough');
@@ -208,7 +216,10 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
   const hpGain =
     hpMode === 'custom'
       ? Math.max(1, Number(customHpGain) || 1)
-      : Math.max(1, baseDieValue + newConMod + hillDwarfPerLvl + draconicPerLvl) + retroConHp + toughGain;
+      : Math.max(1, baseDieValue + newConMod + hillDwarfPerLvl + draconicPerLvl) +
+        retroConHp +
+        toughGain +
+        abyssalGain;
 
   // Spell progression delta at this class level
   const prevSpellLim = useMemo(
