@@ -121,6 +121,10 @@ export const DmTableView: React.FC = () => {
   const [bestiaryModalOpen, setBestiaryModalOpen] = useState<boolean>(false);
   const [encounterModalOpen, setEncounterModalOpen] = useState<boolean>(false);
   const [customMonsterModalOpen, setCustomMonsterModalOpen] = useState<boolean>(false);
+  const [customMonsterDraft, setCustomMonsterDraft] = useState<{
+    monster: MonsterTemplate | null;
+    mode: 'create' | 'clone' | 'edit';
+  }>({ monster: null, mode: 'create' });
   const [rewardModalOpen, setRewardModalOpen] = useState<boolean>(false);
   const [rewardInitialTab, setRewardInitialTab] = useState<'xp' | 'treasure'>('xp');
 
@@ -502,11 +506,17 @@ export const DmTableView: React.FC = () => {
   };
 
   const handleCreateCustomMonster = (monster: MonsterTemplate, addToCombatNow: boolean) => {
-    const next = [monster, ...customMonsters];
+    const exists = customMonsters.some((m) => m.slug === monster.slug);
+    const next = exists
+      ? customMonsters.map((m) => (m.slug === monster.slug ? monster : m))
+      : [monster, ...customMonsters];
     setCustomMonsters(next);
     saveCustomMonsters(next);
     pushDmState({ customMonsters: next });
-    pushTableLog('Бестиарий', `создан свой монстр «${monster.nameRu}» (ПО ${monster.cr}, КД ${monster.ac}, ХП ${monster.hp})`);
+    pushTableLog(
+      'Бестиарий',
+      `${exists ? 'обновлён' : 'создан'} свой монстр «${monster.nameRu}» (ПО ${monster.cr}, КД ${monster.ac}, ХП ${monster.hp})`
+    );
     if (addToCombatNow) {
       const colorIdx = combat.combatants.filter((c) => c.kind !== 'hero').length;
       const entry: CombatantEntry = {
@@ -535,6 +545,13 @@ export const DmTableView: React.FC = () => {
         activeId: prev.activeId || entry.id
       }));
     }
+  };
+
+  const handleDeleteCustomMonster = (slug: string) => {
+    const next = customMonsters.filter((m) => m.slug !== slug);
+    setCustomMonsters(next);
+    saveCustomMonsters(next);
+    pushDmState({ customMonsters: next });
   };
 
   const handleDistributeReward = async (opts: {
@@ -1975,7 +1992,15 @@ export const DmTableView: React.FC = () => {
         onClose={() => setBestiaryModalOpen(false)}
         monsters={allMonsters}
         onAddMonsterToCombat={handleAddMonsterFromBestiary}
-        onOpenCustomMonster={() => setCustomMonsterModalOpen(true)}
+        onOpenCustomMonster={() => {
+          setCustomMonsterDraft({ monster: null, mode: 'create' });
+          setCustomMonsterModalOpen(true);
+        }}
+        onEditOrCloneMonster={(tpl, mode) => {
+          setCustomMonsterDraft({ monster: tpl, mode });
+          setCustomMonsterModalOpen(true);
+        }}
+        onDeleteCustomMonster={handleDeleteCustomMonster}
       />
 
       {/* PREPARED ENCOUNTERS & 5E DIFFICULTY BUILDER MODAL */}
@@ -1989,11 +2014,13 @@ export const DmTableView: React.FC = () => {
         onLaunchEncounter={handleLaunchEncounter}
       />
 
-      {/* CUSTOM HOMEBREW MONSTER / BOSS CREATOR MODAL */}
+      {/* CUSTOM HOMEBREW MONSTER / BOSS CREATOR & CLONER MODAL */}
       <DmCustomMonsterModal
         open={customMonsterModalOpen}
         onClose={() => setCustomMonsterModalOpen(false)}
         compendium={compendium}
+        initialMonster={customMonsterDraft.monster}
+        mode={customMonsterDraft.mode}
         onCreateMonster={handleCreateCustomMonster}
       />
 
