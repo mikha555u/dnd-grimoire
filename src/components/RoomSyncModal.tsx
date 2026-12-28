@@ -38,6 +38,7 @@ export const RoomSyncModal: React.FC = () => {
     refreshRoom,
     removeRoomMember,
     pruneOfflineRoomMembers,
+    removeHeroFromRoom,
     pushHeroToRoom,
     characters,
     openCharacterSheet,
@@ -492,22 +493,35 @@ export const RoomSyncModal: React.FC = () => {
                             </div>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (roomRole === 'player') {
-                              selectRoomHero(hero.id);
-                            } else {
-                              openCharacterSheet(hero.id);
-                            }
-                            setRoomModalOpen(false);
-                          }}
-                          className={`btn-chamfer btn-chamfer-sm text-xs shrink-0 ${
-                            roomRole === 'player' && isSelected ? 'btn-chamfer-primary' : ''
-                          }`}
-                        >
-                          {roomRole === 'player' ? (isSelected ? 'Открыть лист' : 'Выбрать') : 'Открыть лист'}
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (roomRole === 'player') {
+                                selectRoomHero(hero.id);
+                              } else {
+                                openCharacterSheet(hero.id);
+                              }
+                              setRoomModalOpen(false);
+                            }}
+                            className={`btn-chamfer btn-chamfer-sm text-xs ${
+                              roomRole === 'player' && isSelected ? 'btn-chamfer-primary' : ''
+                            }`}
+                          >
+                            {roomRole === 'player' ? (isSelected ? 'Открыть лист' : 'Выбрать') : 'Открыть лист'}
+                          </button>
+                          {roomRole === 'dm' && (
+                            <button
+                              type="button"
+                              onClick={() => removeHeroFromRoom(hero.id)}
+                              aria-label={`Убрать ${hero.name} из комнаты`}
+                              title="Убрать героя из комнаты (чтобы больше не появлялся)"
+                              className="p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--fg-muted)] hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] cursor-pointer"
+                            >
+                              <Icon name="trash" className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}

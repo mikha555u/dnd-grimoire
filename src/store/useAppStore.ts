@@ -110,6 +110,7 @@ interface AppState {
   refreshRoom: () => Promise<void>;
   removeRoomMember: (deviceId: string) => Promise<void>;
   pruneOfflineRoomMembers: () => Promise<void>;
+  removeHeroFromRoom: (heroId: string) => Promise<void>;
   pushHeroToRoom: (heroId: string) => Promise<void>;
   pushDmState: (partial: Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'>) => void;
 
@@ -944,6 +945,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     await activeRoomClient.pruneOfflineMembers(90_000).catch(() => {});
   },
 
+  removeHeroFromRoom: async (heroId) => {
+    if (!activeRoomClient) return;
+    await activeRoomClient.removeHeroFromRoom(heroId).catch(() => {});
+    set((s) => ({
+      roomHeroIds: s.roomHeroIds.filter((id) => id !== heroId),
+      selectedRoomHeroId: s.selectedRoomHeroId === heroId ? null : s.selectedRoomHeroId
+    }));
+  },
+
   pushHeroToRoom: async (heroId) => {
     if (!activeRoomClient) return;
     const hero = get().characters.find((c) => c.id === heroId);
@@ -1050,9 +1060,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     await deleteStoredChar(id);
     notifyTabsSync();
     const chars = await readStoredChars();
+    if (activeRoomClient && get().roomHeroIds.includes(id)) {
+      activeRoomClient.removeHeroFromRoom(id).catch(() => {});
+    }
     set((s) => ({
       characters: chars,
-      activeCharacterId: s.activeCharacterId === id ? chars[0]?.id || null : s.activeCharacterId
+      activeCharacterId: s.activeCharacterId === id ? chars[0]?.id || null : s.activeCharacterId,
+      roomHeroIds: s.roomHeroIds.filter((x) => x !== id),
+      selectedRoomHeroId: s.selectedRoomHeroId === id ? null : s.selectedRoomHeroId
     }));
   },
 

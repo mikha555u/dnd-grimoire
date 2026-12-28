@@ -937,6 +937,23 @@ export class FirebaseRoomClient {
     this.callbacks.onRemoteLog(entry);
   }
 
+  async removeHeroFromRoom(heroId: string): Promise<void> {
+    if (this.closed || !heroId) return;
+    if (this.roomCache.heroes) {
+      delete this.roomCache.heroes[heroId];
+    }
+    if (this.roomCache.portraits) {
+      delete this.roomCache.portraits[heroId];
+    }
+    this.lastPushedSheets.delete(heroId);
+    this.lastPushedPortraits.delete(heroId);
+    this.callbacks.onRemoteHeroIds(Object.keys(this.roomCache.heroes || {}));
+    await Promise.all([
+      fetch(this.roomUrl(`heroes/${encodeURIComponent(heroId)}`), { method: 'DELETE' }),
+      fetch(this.roomUrl(`portraits/${encodeURIComponent(heroId)}`), { method: 'DELETE' }).catch(() => {})
+    ]);
+  }
+
   async pushHeroUpdate(sheet: CharacterSheet, logMessage?: string): Promise<void> {
     if (this.closed) return;
     const clean = stripHeavyFieldsForSync(sheet);
