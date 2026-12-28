@@ -146,6 +146,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
     }
     setAsiStatA(targetCls.primaryAbilities[0] || 'str');
     setAsiStatB(targetCls.primaryAbilities[1] || 'con');
+    setLuCircleFilter('all');
     setAddedCantrips([]);
     setAddedSpells([]);
     setExpandedSpellSlug(null);

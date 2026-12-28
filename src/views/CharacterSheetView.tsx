@@ -278,10 +278,10 @@ export const CharacterSheetView: React.FC = () => {
     Math.floor((hero.maxHp + effectMods.maxHpBonus) * (hero.exhaustion >= 4 ? 0.5 : 1))
   );
   const spellStats = computeSpellStats(hero, compendium);
-  const spellLimits = useMemo(
-    () => computeSpellLimitsForLevel(cls, hero.subclassSlug, hero.level, hero.abilities),
-    [cls, hero.subclassSlug, hero.level, hero.abilities]
-  );
+  const spellLimits = useMemo(() => {
+    const primaryClassLvl = getEffectiveClassLevels(hero)[hero.classSlug] || hero.level;
+    return computeSpellLimitsForLevel(cls, hero.subclassSlug, primaryClassLvl, hero.abilities);
+  }, [cls, hero.subclassSlug, hero.classLevels, hero.classSlug, hero.level, hero.abilities]);
   const isPrepOrBookCaster =
     cls?.spellcasting.mode === 'prepared' || cls?.spellcasting.mode === 'spellbook';
   const dailyPrepLimit = useMemo(() => {
@@ -6281,7 +6281,12 @@ export const CharacterSheetView: React.FC = () => {
             <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
               <button
                 type="button"
-                onClick={() => setSpellPickerScope('class')}
+                onClick={() => {
+                  setSpellPickerScope('class');
+                  if (spellCircleFilter !== 'all' && spellCircleFilter > spellLimits.maxSpellLevel) {
+                    setSpellCircleFilter('all');
+                  }
+                }}
                 className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
                   spellPickerScope === 'class'
                     ? 'bg-[var(--bg-surface)] text-[var(--fg-primary)]'
@@ -6311,25 +6316,39 @@ export const CharacterSheetView: React.FC = () => {
             className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]"
           />
           <div className="flex flex-wrap gap-1">
-            {(['all', 0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((c) => (
-              <button
-                key={String(c)}
-                type="button"
-                onClick={() => setSpellCircleFilter(c)}
-                className={`px-2 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
-                  spellCircleFilter === c
-                    ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)]'
-                    : 'bg-[var(--bg-canvas)] text-[var(--fg-secondary)] border-[var(--border-subtle)]'
-                }`}
-              >
-                {c === 'all' ? 'Все' : c === 0 ? 'Заг' : `${c} кр`}
-              </button>
-            ))}
+            {(['all', 0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const)
+              .filter(
+                (c) =>
+                  spellPickerExternal ||
+                  spellPickerScope === 'all' ||
+                  c === 'all' ||
+                  c === 0 ||
+                  c <= Math.max(1, spellLimits.maxSpellLevel)
+              )
+              .map((c) => (
+                <button
+                  key={String(c)}
+                  type="button"
+                  onClick={() => setSpellCircleFilter(c)}
+                  className={`px-2 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                    spellCircleFilter === c
+                      ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)]'
+                      : 'bg-[var(--bg-canvas)] text-[var(--fg-secondary)] border-[var(--border-subtle)]'
+                  }`}
+                >
+                  {c === 'all' ? 'Все' : c === 0 ? 'Заг' : `${c} кр`}
+                </button>
+              ))}
           </div>
         </div>
         <div className="max-h-80 overflow-y-auto divide-y divide-[var(--border-subtle)] text-xs">
           {spells
-            .filter((s) => spellCircleFilter === 'all' || s.level === spellCircleFilter)
+            .filter((s) => {
+              if (!spellPickerExternal && spellPickerScope === 'class' && s.level > spellLimits.maxSpellLevel) {
+                return false;
+              }
+              return spellCircleFilter === 'all' || s.level === spellCircleFilter;
+            })
             .filter((s) => !spellSearch || s.nameRu.toLowerCase().includes(spellSearch.toLowerCase()))
             .map((sp) => {
               const classLvl = getEffectiveClassLevels(hero)[hero.classSlug] || hero.level;
