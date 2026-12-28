@@ -260,6 +260,35 @@ export function stripHeavyFieldsForSync(sheet: CharacterSheet): CharacterSheet {
   return copy as unknown as CharacterSheet;
 }
 
+export async function compressPortraitForSync(dataUrl: string): Promise<string | null> {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return null;
+  if (dataUrl.length <= 160_000) return dataUrl;
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSide = 280;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || maxSide) * scale));
+        const h = Math.max(1, Math.round((img.height || maxSide) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(null);
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = canvas.toDataURL('image/jpeg', 0.82);
+        resolve(compressed.length <= 220_000 ? compressed : null);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 function stableJson(val: unknown): string {
   try {
     return JSON.stringify(val);
@@ -954,19 +983,34 @@ export class FirebaseRoomClient {
     ]);
   }
 
+  async syncMissingPortraits(localHeroes: CharacterSheet[]): Promise<void> {
+    if (this.closed) return;
+    const roomHeroes = this.roomCache.heroes || {};
+    const roomPortraits = this.roomCache.portraits || {};
+    for (const hero of localHeroes) {
+      if (!roomHeroes[hero.id] || roomPortraits[hero.id] || !hero.portraitDataUrl) continue;
+      const ready = await compressPortraitForSync(hero.portraitDataUrl);
+      if (!ready || this.closed) continue;
+      this.lastPushedPortraits.set(hero.id, ready);
+      if (!this.roomCache.portraits) this.roomCache.portraits = {};
+      this.roomCache.portraits[hero.id] = ready;
+      fetch(this.roomUrl(`portraits/${encodeURIComponent(hero.id)}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ready)
+      }).catch(() => {});
+    }
+  }
+
   async pushHeroUpdate(sheet: CharacterSheet, logMessage?: string): Promise<void> {
     if (this.closed) return;
     const clean = stripHeavyFieldsForSync(sheet);
     const prev = this.lastPushedSheets.get(sheet.id);
     const now = Date.now();
 
-    // Sync portrait separately ONLY when it changes (keeps HP/slot patches ultra-fast)
-    const nextPortrait =
-      typeof sheet.portraitDataUrl === 'string' &&
-      sheet.portraitDataUrl.startsWith('data:image/') &&
-      sheet.portraitDataUrl.length <= 220_000
-        ? sheet.portraitDataUrl
-        : '';
+    // Sync portrait separately ONLY when it changes (auto-compressing large images)
+    const rawPortrait = typeof sheet.portraitDataUrl === 'string' ? sheet.portraitDataUrl : '';
+    const nextPortrait = rawPortrait ? (await compressPortraitForSync(rawPortrait)) || '' : '';
     const prevPortrait = this.lastPushedPortraits.get(sheet.id) || '';
     if (nextPortrait !== prevPortrait) {
       if (nextPortrait) {

@@ -870,6 +870,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       activeRoomClient = client;
       client.hydrateSnapshot(existing);
+      client.syncMissingPortraits(get().characters).catch(() => {});
       if (verifiedDmHash) {
         client.enableDmChannel(verifiedDmHash);
       }
