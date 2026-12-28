@@ -1,4 +1,4 @@
-const CACHE_NAME = 'grimoire-pwa-v12';
+const CACHE_NAME = 'grimoire-pwa-v13';
 
 const CORE_ASSETS = [
   './',

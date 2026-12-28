@@ -1006,7 +1006,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   removeHeroFromRoom: async (heroId) => {
-    if (!activeRoomClient) return;
+    if (!activeRoomClient || get().roomRole !== 'dm') return;
     await activeRoomClient.removeHeroFromRoom(heroId).catch(() => {});
     set((s) => ({
       roomHeroIds: s.roomHeroIds.filter((id) => id !== heroId),
@@ -1117,8 +1117,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   deleteCharacter: async (id) => {
-    if (activeRoomClient) {
+    const { roomRole, roomCode, selectedRoomHeroId } = get();
+    // Only the DM can remove a hero from the shared room; players only delete locally on their device.
+    if (activeRoomClient && roomRole === 'dm') {
       await activeRoomClient.removeHeroFromRoom(id).catch(() => {});
+    }
+    if (roomCode && selectedRoomHeroId === id) {
+      try {
+        localStorage.removeItem(`grimoire-room-hero-${roomCode}`);
+      } catch {
+        // ignore
+      }
     }
     await deleteStoredChar(id);
     notifyTabsSync();
@@ -1126,7 +1135,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       characters: chars,
       activeCharacterId: s.activeCharacterId === id ? chars[0]?.id || null : s.activeCharacterId,
-      roomHeroIds: s.roomHeroIds.filter((x) => x !== id),
+      roomHeroIds: roomRole === 'dm' ? s.roomHeroIds.filter((x) => x !== id) : s.roomHeroIds,
       selectedRoomHeroId: s.selectedRoomHeroId === id ? null : s.selectedRoomHeroId
     }));
   },
