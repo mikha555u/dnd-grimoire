@@ -10,6 +10,7 @@ import {
   getSavedMemberName,
   hashDmPin,
   isValidFirebaseDbUrl,
+  loadLastRoomSession,
   mergeRemoteHero,
   normalizeDmPin,
   normalizeRoomCode,
@@ -141,6 +142,26 @@ function nowHHMM(): string {
 }
 
 const VALID_THEMES: AppTheme[] = ['light', 'dark', 'bloodborne', 'bg3'];
+const LAST_VIEW_STORAGE_KEY = 'grimoire-last-view-v1';
+
+const safeGetLastView = (): AppView => {
+  try {
+    const raw = localStorage.getItem(LAST_VIEW_STORAGE_KEY) as AppView | null;
+    if (raw === 'library' || raw === 'sheet' || raw === 'dm-table') return raw;
+  } catch {
+    // ignore
+  }
+  return 'library';
+};
+
+const safeSetLastView = (v: AppView) => {
+  if (v === 'wizard') return;
+  try {
+    localStorage.setItem(LAST_VIEW_STORAGE_KEY, v);
+  } catch {
+    // ignore
+  }
+};
 
 const THEME_META_COLORS: Record<AppTheme, string> = {
   light: '#F8F9FB',
@@ -504,10 +525,15 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       const chars = await readStoredChars();
       const urlParams = readRoomParamsFromLocation();
+      const lastSession = loadLastRoomSession();
       let roomDbUrl = get().roomDbUrl;
       if (urlParams.dbUrl) {
         roomDbUrl = saveFirebaseDbUrl(urlParams.dbUrl);
       }
+
+      const restoredView = safeGetLastView();
+      const safeRestoredView: AppView =
+        restoredView === 'sheet' && chars.length === 0 ? 'library' : restoredView;
 
       set({
         compendium,
@@ -515,16 +541,26 @@ export const useAppStore = create<AppState>((set, get) => ({
         monsters,
         characters: chars,
         activeCharacterId: chars[0]?.id || null,
+        view: safeRestoredView,
         theme: savedTheme,
         roomDbUrl,
         pendingJoinCode: urlParams.roomCode,
-        roomModalOpen: Boolean(urlParams.roomCode),
+        roomModalOpen: Boolean(urlParams.roomCode && (!lastSession || lastSession.code !== urlParams.roomCode)),
         loading: false
       });
 
-      // Auto-connect immediately if invite link has both room code and valid Firebase URL
-      if (urlParams.roomCode && isValidFirebaseDbUrl(roomDbUrl)) {
-        get().joinRoom(urlParams.roomCode, 'player');
+      // Auto-reconnect: prefer matching saved DM/Player session (so DM stays logged in on reload!),
+      // otherwise auto-join via invite URL params, otherwise restore last active room session.
+      if (isValidFirebaseDbUrl(roomDbUrl)) {
+        if (urlParams.roomCode) {
+          if (lastSession && lastSession.code === urlParams.roomCode) {
+            get().joinRoom(lastSession.code, lastSession.role, lastSession.dmPin);
+          } else {
+            get().joinRoom(urlParams.roomCode, 'player');
+          }
+        } else if (lastSession) {
+          get().joinRoom(lastSession.code, lastSession.role, lastSession.dmPin);
+        }
       }
     } catch (err: any) {
       set({ error: err?.message || 'Ошибка инициализации', loading: false });
@@ -542,9 +578,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   setView: (view) => {
     const { roomCode, roomRole } = get();
     if (view === 'dm-table' && roomCode && roomRole === 'player') {
+      safeSetLastView('library');
       set({ view: 'library' });
       return;
     }
+    safeSetLastView(view);
     set({ view });
   },
 
@@ -1057,12 +1095,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   deleteCharacter: async (id) => {
+    if (activeRoomClient) {
+      await activeRoomClient.removeHeroFromRoom(id).catch(() => {});
+    }
     await deleteStoredChar(id);
     notifyTabsSync();
     const chars = await readStoredChars();
-    if (activeRoomClient && get().roomHeroIds.includes(id)) {
-      activeRoomClient.removeHeroFromRoom(id).catch(() => {});
-    }
     set((s) => ({
       characters: chars,
       activeCharacterId: s.activeCharacterId === id ? chars[0]?.id || null : s.activeCharacterId,
@@ -1072,6 +1110,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   openCharacterSheet: (id) => {
+    safeSetLastView('sheet');
     set({ activeCharacterId: id, view: 'sheet' });
     const { roomRole, roomMemberName, characters } = get();
     if (activeRoomClient && roomRole === 'player') {
