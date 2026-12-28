@@ -87,6 +87,7 @@ export const RoomSyncModal: React.FC = () => {
   }, [copiedKey]);
 
   const dbValid = isValidFirebaseDbUrl(roomDbUrl);
+  const nameValid = nameDraft.trim().length >= 2;
   const inviteUrl = roomCode ? buildRoomInviteUrl(roomCode, roomDbUrl) : '';
   const syncedHeroes = useMemo(
     () => characters.filter((c) => roomHeroIds.includes(c.id)),
@@ -600,26 +601,34 @@ export const RoomSyncModal: React.FC = () => {
               </button>
             </div>
 
-            {/* Display Name (shown to everyone in the room) */}
+            {/* Display Name (required before creating/joining room) */}
             <div>
               <label
                 htmlFor="room-member-name"
                 className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)] mb-1.5"
               >
-                Твоё имя в комнате
+                Твоё имя в комнате <span className="text-[var(--status-danger)]">*</span>
               </label>
               <input
                 id="room-member-name"
                 type="text"
+                required
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
                 onBlur={() => {
                   if (nameDraft.trim() !== roomMemberName) setRoomMemberName(nameDraft);
                 }}
-                placeholder={tab === 'host' ? 'Например, Миша (Мастер)' : 'Например, Аня или Макс'}
+                placeholder={tab === 'host' ? 'Например, Миша (Мастер)' : 'Введи своё имя (например, Аня или Дима)'}
                 maxLength={32}
-                className="w-full px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs text-[var(--fg-primary)] placeholder:text-[var(--fg-muted)]"
+                className={`w-full px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border text-xs text-[var(--fg-primary)] placeholder:text-[var(--fg-muted)] ${
+                  !nameValid ? 'border-[var(--status-warn)]' : 'border-[var(--border-strong)]'
+                }`}
               />
+              {!nameValid && (
+                <p className="mt-1 text-[11px] text-[var(--status-warn)]">
+                  Укажи имя (минимум 2 буквы) — без него войти в комнату нельзя.
+                </p>
+              )}
             </div>
 
             {tab === 'host' ? (
@@ -659,14 +668,14 @@ export const RoomSyncModal: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    disabled={busy || !dbValid || hostPinInput.length < 4}
+                    disabled={busy || !dbValid || !nameValid || hostPinInput.length < 4}
                     onClick={handleCreateRoom}
                     className="btn-chamfer btn-chamfer-primary text-xs disabled:opacity-50"
                   >
                     <Icon name="users" className="w-4 h-4" />
                     {busy ? 'Создание…' : 'Создать онлайн-комнату'}
                   </button>
-                  {lastSession && dbValid && (
+                  {lastSession && dbValid && nameValid && (
                     <button
                       type="button"
                       disabled={busy}
@@ -700,7 +709,7 @@ export const RoomSyncModal: React.FC = () => {
                     />
                     <button
                       type="submit"
-                      disabled={busy || !dbValid || codeInput.length < 4 || (joinAsDm && joinPinInput.length < 4)}
+                      disabled={busy || !dbValid || !nameValid || codeInput.length < 4 || (joinAsDm && joinPinInput.length < 4)}
                       className="btn-chamfer btn-chamfer-primary text-xs shrink-0 disabled:opacity-50"
                     >
                       {busy ? 'Вход…' : 'Войти'}

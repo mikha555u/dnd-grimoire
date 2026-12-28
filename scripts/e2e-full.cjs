@@ -253,6 +253,11 @@ const VIEWPORTS = [
     await page.getByRole('button', { name: /Открыть синхронизацию комнаты/i }).click();
     await page.locator('input[type="url"]').fill('https://demo-test-default-rtdb.europe-west1.firebasedatabase.app');
     await page.getByRole('button', { name: 'Сохранить' }).click();
+    // Verify Create button is disabled until name is entered
+    if (await page.getByRole('button', { name: /Создать онлайн-комнату/i }).isEnabled()) {
+      errors.push('Room: Create button should be disabled when member name is empty');
+    }
+    await page.locator('#room-member-name').fill('Михаил');
     await page.locator('#dm-pin-create').fill('7391');
     await page.getByRole('button', { name: /Создать онлайн-комнату/i }).click();
     await page.getByRole('img', { name: 'QR-код подключения к комнате' }).waitFor({ timeout: 5000 });

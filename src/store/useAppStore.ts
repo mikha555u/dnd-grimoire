@@ -526,6 +526,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const chars = await readStoredChars();
       const urlParams = readRoomParamsFromLocation();
       const lastSession = loadLastRoomSession();
+      const savedName = get().roomMemberName.trim();
       let roomDbUrl = get().roomDbUrl;
       if (urlParams.dbUrl) {
         roomDbUrl = saveFirebaseDbUrl(urlParams.dbUrl);
@@ -534,6 +535,22 @@ export const useAppStore = create<AppState>((set, get) => ({
       const restoredView = safeGetLastView();
       const safeRestoredView: AppView =
         restoredView === 'sheet' && chars.length === 0 ? 'library' : restoredView;
+
+      const targetCode = urlParams.roomCode || lastSession?.code || null;
+      let savedHeroForTarget: string | null = null;
+      if (targetCode) {
+        try {
+          savedHeroForTarget = localStorage.getItem(`grimoire-room-hero-${targetCode}`);
+        } catch {
+          savedHeroForTarget = null;
+        }
+      }
+
+      const canAutoJoin = Boolean(isValidFirebaseDbUrl(roomDbUrl) && savedName.length >= 2);
+      const shouldOpenModal = Boolean(
+        urlParams.roomCode &&
+          (!canAutoJoin || !lastSession || lastSession.code !== urlParams.roomCode || !savedHeroForTarget)
+      );
 
       set({
         compendium,
@@ -545,13 +562,13 @@ export const useAppStore = create<AppState>((set, get) => ({
         theme: savedTheme,
         roomDbUrl,
         pendingJoinCode: urlParams.roomCode,
-        roomModalOpen: Boolean(urlParams.roomCode && (!lastSession || lastSession.code !== urlParams.roomCode)),
+        roomModalOpen: shouldOpenModal,
         loading: false
       });
 
-      // Auto-reconnect: prefer matching saved DM/Player session (so DM stays logged in on reload!),
-      // otherwise auto-join via invite URL params, otherwise restore last active room session.
-      if (isValidFirebaseDbUrl(roomDbUrl)) {
+      // Auto-reconnect ONLY when user already entered their real name (>= 2 chars).
+      // First-time invite link visitors must enter their name in RoomSyncModal first.
+      if (canAutoJoin) {
         if (urlParams.roomCode) {
           if (lastSession && lastSession.code === urlParams.roomCode) {
             get().joinRoom(lastSession.code, lastSession.role, lastSession.dmPin);
@@ -752,6 +769,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (code.length < 4) {
       set({ roomError: 'Введите код комнаты (4–8 символов).' });
+      return false;
+    }
+    if (get().roomMemberName.trim().length < 2) {
+      set({ roomError: 'Сначала введите своё имя (минимум 2 символа), чтобы Мастер видел, кто подключился.' });
       return false;
     }
     if (role === 'dm' && pin.length < 4) {
