@@ -76,6 +76,8 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
   const [luCircleFilter, setLuCircleFilter] = useState<number | 'all'>('all');
   const [addedCantrips, setAddedCantrips] = useState<string[]>([]);
   const [addedSpells, setAddedSpells] = useState<string[]>([]);
+  const [expandedSpellSlug, setExpandedSpellSlug] = useState<string | null>(null);
+  const [expandedFeatureIdx, setExpandedFeatureIdx] = useState<number | null>(null);
   const [replaceFromSlug, setReplaceFromSlug] = useState<string>('');
   const [replaceToSlug, setReplaceToSlug] = useState<string>('');
 
@@ -110,6 +112,8 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
     setLuCircleFilter('all');
     setAddedCantrips([]);
     setAddedSpells([]);
+    setExpandedSpellSlug(null);
+    setExpandedFeatureIdx(null);
     setReplaceFromSlug('');
     setReplaceToSlug('');
     setRollbackTarget(Math.max(1, hero.level - 1));
@@ -144,6 +148,8 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
     setAsiStatB(targetCls.primaryAbilities[1] || 'con');
     setAddedCantrips([]);
     setAddedSpells([]);
+    setExpandedSpellSlug(null);
+    setExpandedFeatureIdx(null);
     setReplaceFromSlug('');
     setReplaceToSlug('');
   }, [targetCls.slug]);
@@ -289,7 +295,10 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
     );
     return getUnlockedSubclassSpellsForClass(targetCls.slug, activeSubObj, nextClassLevel)
       .filter((x) => x.mode === 'always_prepared' && !prevGranted.has(x.slug))
-      .map((x) => spells.find((sp) => sp.slug === x.slug)?.nameRu || x.slug);
+      .map((x) => {
+        const sp = spells.find((s) => s.slug === x.slug) || null;
+        return { slug: x.slug, nameRu: sp?.nameRu || x.slug, spell: sp };
+      });
   }, [targetCls.slug, activeSubObj, prevClassLevel, nextClassLevel, spells]);
 
   const showInteractiveChoices = hasInteractiveClassChoices(targetCls.slug, effectiveSubSlug, nextClassLevel);
@@ -418,6 +427,59 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
 
   const primaryLeaveCheck = checkMulticlassPrereq(hero.abilities, hero.classSlug);
 
+  const hpBonusNotes = useMemo(() => {
+    if (hpMode === 'custom') return [];
+    const notes: string[] = [];
+    if (hillDwarfPerLvl > 0) notes.push(`Холмовой дварф +${hillDwarfPerLvl}`);
+    if (abyssalGain > 0) notes.push(`Стойкость Бездны +${abyssalGain}`);
+    if (draconicPerLvl > 0) notes.push(`Драконья стойкость +${draconicPerLvl}`);
+    if (toughGain > 0) notes.push(`Черта «Крепкий» +${toughGain}`);
+    if (retroConHp > 0) notes.push(`пересчёт ТЕЛ за прошлые ур. +${retroConHp}`);
+    return notes;
+  }, [hpMode, hillDwarfPerLvl, abyssalGain, draconicPerLvl, toughGain, retroConHp]);
+
+  const replaceToSpellObj = useMemo(
+    () => (replaceToSlug ? spells.find((sp) => sp.slug === replaceToSlug) || null : null),
+    [replaceToSlug, spells]
+  );
+
+  const renderSpellDetails = (sp: CompendiumSpell) => {
+    const compStr = sp.components.length
+      ? `${sp.components.join(', ')}${sp.materials ? ` (${sp.materials})` : ''}`
+      : '—';
+    return (
+      <div className="px-2.5 pb-2.5 pt-1.5 text-[11px] space-y-2 bg-[var(--bg-elevated)]/55 rounded-b-lg">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--fg-muted)]">
+          <span>
+            <strong className="text-[var(--fg-secondary)]">Школа:</strong> {sp.schoolRu}
+          </span>
+          <span>
+            <strong className="text-[var(--fg-secondary)]">Время:</strong> {sp.castingTime}
+          </span>
+          <span>
+            <strong className="text-[var(--fg-secondary)]">Дистанция:</strong> {sp.range}
+          </span>
+          <span>
+            <strong className="text-[var(--fg-secondary)]">Длительность:</strong> {sp.duration}
+          </span>
+          <span>
+            <strong className="text-[var(--fg-secondary)]">Компоненты:</strong> {compStr}
+          </span>
+          {sp.source && (
+            <span className="uppercase tracking-wider text-[10px] opacity-80">{sp.source}</span>
+          )}
+        </div>
+        {sp.description ? (
+          <p className="text-[var(--fg-primary)]/90 leading-relaxed whitespace-pre-line">
+            {sp.description}
+          </p>
+        ) : (
+          <p className="text-[var(--fg-muted)] italic">Описание отсутствует в компендиуме.</p>
+        )}
+      </div>
+    );
+  };
+
   return (
     <ModalDialog
       open={open}
@@ -443,7 +505,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                   aria-label="Целевой уровень для отката"
                   value={rollbackTarget}
                   onChange={(e) => setRollbackTarget(Number(e.target.value))}
-                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] font-semibold"
+                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--fg-primary)] font-semibold"
                 >
                   {Array.from({ length: hero.level - 1 }, (_, i) => hero.level - 1 - i).map((lvl) => (
                     <option key={lvl} value={lvl}>
@@ -481,13 +543,16 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
             {/* 1. CLASS SELECTION (Continue Primary / Existing Class OR Multiclass!) */}
             <div className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-sm text-[var(--fg-primary)]">
-                  1. Класс нового уровня ({targetCls.nameRu} {prevClassLevel} → {nextClassLevel})
+                <span className="inline-flex items-center gap-2 font-bold text-sm text-[var(--fg-primary)]">
+                  <Icon name="crown" className="w-4 h-4 text-[var(--accent-bronze)] shrink-0" />
+                  <span>
+                    Класс нового уровня ({targetCls.nameRu} {prevClassLevel} → {nextClassLevel})
+                  </span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowMulticlass((v) => !v)}
-                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] font-semibold cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--fg-primary)] font-semibold cursor-pointer inline-flex items-center gap-1"
                 >
                   {showMulticlass ? 'Скрыть мультикласс' : '+ Мультикласс'}
                 </button>
@@ -556,9 +621,10 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
 
             {/* 2. HIT POINTS GAIN */}
             <div className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] space-y-2.5">
-              <div className="flex items-baseline justify-between">
-                <span className="font-bold text-sm text-[var(--fg-primary)]">
-                  2. Прирост хитов (кость d{hitDie})
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="inline-flex items-center gap-2 font-bold text-sm text-[var(--fg-primary)]">
+                  <Icon name="heart" className="w-4 h-4 text-[var(--status-hp)] shrink-0" />
+                  <span>Прирост хитов (кость d{hitDie})</span>
                 </span>
                 <span className="font-extrabold text-sm text-[var(--status-hp)] tabular">
                   +{hpGain} ХП ({hero.maxHp} → {hero.maxHp + hpGain})
@@ -569,28 +635,28 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setHpMode('avg')}
-                  className={`p-2.5 rounded-xl border text-left cursor-pointer ${
+                  className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
                     hpMode === 'avg'
-                      ? 'bg-[var(--bg-elevated)] border-2 border-[var(--fg-primary)] font-bold'
-                      : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--fg-secondary)]'
+                      ? 'bg-[var(--bg-elevated)] border-[var(--accent-bronze)] ring-1 ring-[var(--accent-bronze)]/35 text-[var(--fg-primary)] font-bold'
+                      : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--fg-secondary)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   <div>Среднее (PHB)</div>
-                  <div className="text-[11px] text-[var(--fg-muted)] tabular mt-0.5">
+                  <div className="text-[11px] font-normal text-[var(--fg-muted)] tabular mt-0.5">
                     {hitDieAvg} + ТЕЛ ({formatSigned(newConMod)})
                   </div>
                 </button>
 
                 <div
                   onClick={() => setHpMode('roll')}
-                  className={`p-2.5 rounded-xl border text-left cursor-pointer ${
+                  className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
                     hpMode === 'roll'
-                      ? 'bg-[var(--bg-elevated)] border-2 border-[var(--fg-primary)] font-bold'
-                      : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--fg-secondary)]'
+                      ? 'bg-[var(--bg-elevated)] border-[var(--accent-bronze)] ring-1 ring-[var(--accent-bronze)]/35 text-[var(--fg-primary)] font-bold'
+                      : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--fg-secondary)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   <div>Живой куб (d{hitDie})</div>
-                  <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--fg-muted)] tabular">
+                  <div className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-[var(--fg-muted)] tabular">
                     <input
                       type="number"
                       min={1}
@@ -611,24 +677,24 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setHpMode('max')}
-                  className={`p-2.5 rounded-xl border text-left cursor-pointer ${
+                  className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
                     hpMode === 'max'
-                      ? 'bg-[var(--bg-elevated)] border-2 border-[var(--fg-primary)] font-bold'
-                      : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--fg-secondary)]'
+                      ? 'bg-[var(--bg-elevated)] border-[var(--accent-bronze)] ring-1 ring-[var(--accent-bronze)]/35 text-[var(--fg-primary)] font-bold'
+                      : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--fg-secondary)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   <div>Максимум</div>
-                  <div className="text-[11px] text-[var(--fg-muted)] tabular mt-0.5">
+                  <div className="text-[11px] font-normal text-[var(--fg-muted)] tabular mt-0.5">
                     {hitDie} + ТЕЛ ({formatSigned(newConMod)})
                   </div>
                 </button>
 
                 <div
                   onClick={() => setHpMode('custom')}
-                  className={`p-2.5 rounded-xl border cursor-pointer ${
+                  className={`p-2.5 rounded-xl border cursor-pointer transition-colors ${
                     hpMode === 'custom'
-                      ? 'bg-[var(--bg-elevated)] border-2 border-[var(--fg-primary)] font-bold'
-                      : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--fg-secondary)]'
+                      ? 'bg-[var(--bg-elevated)] border-[var(--accent-bronze)] ring-1 ring-[var(--accent-bronze)]/35 text-[var(--fg-primary)] font-bold'
+                      : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--fg-secondary)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   <div>Своё</div>
@@ -641,17 +707,24 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                       setHpMode('custom');
                       setCustomHpGain(e.target.value);
                     }}
-                    className="mt-1 w-16 px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-strong)] tabular"
+                    className="mt-1 w-16 px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--fg-primary)] font-bold tabular"
                   />
                 </div>
               </div>
+
+              {hpBonusNotes.length > 0 && (
+                <div className="text-[11px] text-[var(--fg-muted)]">
+                  Учтено дополнительно: <span className="text-[var(--fg-secondary)] font-semibold">{hpBonusNotes.join(' · ')}</span>
+                </div>
+              )}
             </div>
 
             {/* 3. SUBCLASS SELECTION (When unlocking archetype at this class level!) */}
             {needsSubclass && subclassesForTarget.length > 0 && (
               <div className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] space-y-2.5">
-                <div className="font-bold text-sm text-[var(--fg-primary)]">
-                  3. Выбор архетипа ({targetCls.nameRu}, {nextClassLevel}-й уровень)
+                <div className="inline-flex items-center gap-2 font-bold text-sm text-[var(--fg-primary)]">
+                  <Icon name="star" className="w-4 h-4 text-[var(--accent-bronze)] shrink-0" />
+                  <span>Выбор архетипа ({targetCls.nameRu}, {nextClassLevel}-й уровень)</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {subclassesForTarget.map((sc) => {
@@ -685,8 +758,9 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
             {showInteractiveChoices && (
               <div className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] space-y-2.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-bold text-sm text-[var(--fg-primary)]">
-                    Выборы специализаций класса ({targetCls.nameRu} · {nextClassLevel} ур.)
+                  <span className="inline-flex items-center gap-2 font-bold text-sm text-[var(--fg-primary)]">
+                    <Icon name="shield" className="w-4 h-4 text-[var(--accent-bronze)] shrink-0" />
+                    <span>Выборы специализаций класса ({targetCls.nameRu} · {nextClassLevel} ур.)</span>
                   </span>
                   <span className="text-[11px] text-[var(--fg-muted)]">
                     Бонусы стилей, языки и компетентность сразу применятся к листу
@@ -710,15 +784,16 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
             {getsAsi && (
               <div className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-sm text-[var(--fg-primary)]">
-                    Повышение характеристик или Черта ({nextClassLevel}-й ур. класса)
+                  <span className="inline-flex items-center gap-2 font-bold text-sm text-[var(--fg-primary)]">
+                    <Icon name="bolt" className="w-4 h-4 text-[var(--accent-bronze)] shrink-0" />
+                    <span>Повышение характеристик или Черта ({nextClassLevel}-й ур. класса)</span>
                   </span>
                   <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-bold">
                     {(
                       [
                         ['plus2', '+2 к одной'],
                         ['plus1x2', '+1 к двум'],
-                        ['feat', 'Взять черту (105)']
+                        ['feat', `Взять черту (${compendium.feats.length})`]
                       ] as const
                     ).map(([m, label]) => (
                       <button
@@ -764,7 +839,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                     <select
                       value={asiStatA}
                       onChange={(e) => setAsiStatA(e.target.value as AbilityKey)}
-                      className="px-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] font-bold"
+                      className="px-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[var(--fg-primary)] font-bold"
                     >
                       {ABILITIES.map((a) => (
                         <option key={a.key} value={a.key}>
@@ -775,7 +850,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                     <select
                       value={asiStatB}
                       onChange={(e) => setAsiStatB(e.target.value as AbilityKey)}
-                      className="px-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] font-bold"
+                      className="px-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[var(--fg-primary)] font-bold"
                     >
                       {ABILITIES.map((a) => (
                         <option key={a.key} value={a.key}>
@@ -789,17 +864,23 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                 {asiMode === 'feat' && (
                   <div className="space-y-2">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="search"
-                        value={featSearch}
-                        onChange={(e) => setFeatSearch(e.target.value)}
-                        placeholder="Поиск черты (Боевой заклинатель, Меткий стрелок, Крепкий)..."
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] focus:outline-none"
-                      />
+                      <div className="relative">
+                        <Icon
+                          name="search"
+                          className="w-3.5 h-3.5 text-[var(--fg-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        />
+                        <input
+                          type="search"
+                          value={featSearch}
+                          onChange={(e) => setFeatSearch(e.target.value)}
+                          placeholder="Поиск черты (Боевой заклинатель, Крепкий)..."
+                          className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[var(--fg-primary)] focus:outline-none"
+                        />
+                      </div>
                       <select
                         value={chosenFeatStat}
                         onChange={(e) => setChosenFeatStat((e.target.value || '') as AbilityKey | '')}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] font-semibold"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--fg-primary)] font-semibold"
                       >
                         <option value="">Если полу-черта даёт +1 на выбор — укажите...</option>
                         {ABILITIES.map((a) => (
@@ -839,19 +920,32 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
             {/* 6. NEW SPELLS / CANTRIPS & 1-FOR-1 KNOWN SPELL REPLACEMENT */}
             {nextSpellLim.canCast && (newCantripsQuota > 0 || newSpellsQuota > 0 || canReplaceKnownSpell) && (
               <div className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] space-y-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-bold text-sm text-[var(--fg-primary)]">
-                    Заклинания уровня (доступно до {nextSpellLim.maxSpellLevel}-го круга)
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 font-bold text-sm text-[var(--fg-primary)]">
+                    <Icon name="spark" className="w-4 h-4 text-[var(--status-arcane)] shrink-0" />
+                    <span>Заклинания уровня (доступно до {nextSpellLim.maxSpellLevel}-го круга)</span>
                   </span>
-                  <div className="flex items-center gap-2 font-bold tabular">
+                  <div className="flex flex-wrap items-center gap-1.5 font-bold tabular">
                     {newCantripsQuota > 0 && (
-                      <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-                        Новые заговоры: {addedCantrips.length} / {newCantripsQuota}
+                      <span
+                        className={`px-2 py-0.5 rounded-md border text-[11px] ${
+                          addedCantrips.length >= newCantripsQuota
+                            ? 'bg-[var(--status-arcane-soft)] border-[var(--status-arcane)]/40 text-[var(--status-arcane)]'
+                            : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--fg-primary)]'
+                        }`}
+                      >
+                        Заговоры: {addedCantrips.length} / {newCantripsQuota}
                       </span>
                     )}
                     {newSpellsQuota > 0 && (
-                      <span className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-                        Новые заклинания: {addedSpells.length} / {newSpellsQuota}
+                      <span
+                        className={`px-2 py-0.5 rounded-md border text-[11px] ${
+                          addedSpells.length >= newSpellsQuota
+                            ? 'bg-[var(--status-arcane-soft)] border-[var(--status-arcane)]/40 text-[var(--status-arcane)]'
+                            : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--fg-primary)]'
+                        }`}
+                      >
+                        Заклинания: {addedSpells.length} / {newSpellsQuota}
                       </span>
                     )}
                   </div>
@@ -860,22 +954,28 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                 {(newCantripsQuota > 0 || newSpellsQuota > 0) && (
                   <>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <input
-                        type="search"
-                        value={luSpellSearch}
-                        onChange={(e) => setLuSpellSearch(e.target.value)}
-                        placeholder="Поиск нового заклинания..."
-                        className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] focus:outline-none"
-                      />
+                      <div className="relative flex-1 min-w-[160px]">
+                        <Icon
+                          name="search"
+                          className="w-3.5 h-3.5 text-[var(--fg-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        />
+                        <input
+                          type="search"
+                          value={luSpellSearch}
+                          onChange={(e) => setLuSpellSearch(e.target.value)}
+                          placeholder="Поиск нового заклинания..."
+                          className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[var(--fg-primary)] focus:outline-none"
+                        />
+                      </div>
                       {nextSpellLim.maxSpellLevel > 1 && (
                         <>
                           <button
                             type="button"
                             onClick={() => setLuCircleFilter('all')}
-                            className={`px-2 py-1 rounded-lg border font-bold cursor-pointer ${
+                            className={`px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer ${
                               luCircleFilter === 'all'
                                 ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)]'
-                                : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)]'
+                                : 'bg-[var(--bg-canvas)] text-[var(--fg-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
                             }`}
                           >
                             Все
@@ -885,10 +985,10 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                               key={cLvl}
                               type="button"
                               onClick={() => setLuCircleFilter(cLvl)}
-                              className={`px-2 py-1 rounded-lg border font-bold cursor-pointer tabular ${
+                              className={`px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer tabular ${
                                 luCircleFilter === cLvl
                                   ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)]'
-                                  : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)]'
+                                  : 'bg-[var(--bg-canvas)] text-[var(--fg-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
                               }`}
                             >
                               {cLvl} кр.
@@ -898,146 +998,268 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                      {newCantripsQuota > 0 && (
-                        <div className="max-h-44 overflow-y-auto divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
-                          {spells
-                            .filter(
-                              (sp) =>
-                                sp.level === 0 &&
-                                sp.classes.includes(nextSpellLim.spellListClass) &&
-                                !hero.cantrips.includes(sp.slug) &&
-                                (!luSpellSearch || sp.nameRu.toLowerCase().includes(luSpellSearch.toLowerCase()))
-                            )
-                            .map((sp) => {
-                              const picked = addedCantrips.includes(sp.slug);
-                              return (
-                                <button
-                                  key={sp.slug}
-                                  type="button"
-                                  onClick={() =>
-                                    setAddedCantrips((prev) =>
-                                      picked
-                                        ? prev.filter((x) => x !== sp.slug)
-                                        : prev.length < newCantripsQuota
-                                          ? [...prev, sp.slug]
-                                          : prev
-                                    )
-                                  }
-                                  className="w-full py-1.5 px-1.5 flex items-center justify-between text-left cursor-pointer hover:bg-[var(--bg-elevated)] rounded"
-                                >
-                                  <span className="font-semibold truncate">{sp.nameRu}</span>
-                                  <span className="font-bold ml-2">{picked ? '✓' : '+'}</span>
-                                </button>
-                              );
-                            })}
-                        </div>
-                      )}
+                    <div className="text-[11px] text-[var(--fg-muted)]">
+                      Нажмите на название, чтобы раскрыть описание заклинания; кнопка справа добавляет его в выбор.
+                    </div>
 
-                      {newSpellsQuota > 0 && (
-                        <div
-                          className={`max-h-44 overflow-y-auto divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 ${
-                            newCantripsQuota === 0 ? 'md:col-span-2' : ''
-                          }`}
-                        >
-                          {spells
-                            .map((sp) => ({
-                              sp,
-                              avail: getSpellConditionalAvailability(
-                                sp.slug,
-                                sp.classes,
-                                targetCls,
-                                activeSubObj,
-                                nextClassLevel,
-                                nextSpellLim.spellListClass
-                              )
-                            }))
-                            .filter(
-                              ({ sp, avail }) =>
-                                sp.level >= 1 &&
-                                sp.level <= nextSpellLim.maxSpellLevel &&
-                                (luCircleFilter === 'all' || sp.level === luCircleFilter) &&
-                                avail.allowed &&
-                                !hero.knownOrPreparedSpells.includes(sp.slug) &&
-                                (!luSpellSearch || sp.nameRu.toLowerCase().includes(luSpellSearch.toLowerCase()))
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {newCantripsQuota > 0 && (() => {
+                        const filteredCantrips = spells.filter(
+                          (sp) =>
+                            sp.level === 0 &&
+                            sp.classes.includes(nextSpellLim.spellListClass) &&
+                            !hero.cantrips.includes(sp.slug) &&
+                            (!luSpellSearch || sp.nameRu.toLowerCase().includes(luSpellSearch.toLowerCase()))
+                        );
+                        return (
+                          <div
+                            className={`rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] overflow-hidden ${
+                              newSpellsQuota === 0 ? 'md:col-span-2' : ''
+                            }`}
+                          >
+                            {newSpellsQuota > 0 && (
+                              <div className="px-2.5 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 text-[10px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                                Заговоры (0 круг)
+                              </div>
+                            )}
+                            <div className="max-h-72 overflow-y-auto divide-y divide-[var(--border-subtle)] p-1.5">
+                              {filteredCantrips.length === 0 ? (
+                                <div className="py-4 text-center text-[var(--fg-muted)]">Заговоры не найдены</div>
+                              ) : (
+                                filteredCantrips.map((sp) => {
+                                  const picked = addedCantrips.includes(sp.slug);
+                                  const expanded = expandedSpellSlug === sp.slug;
+                                  const canPickMore = picked || addedCantrips.length < newCantripsQuota;
+                                  return (
+                                    <div key={sp.slug} className={picked ? 'bg-[var(--status-arcane-soft)]/30 rounded-lg' : ''}>
+                                      <div className="flex items-center justify-between gap-1.5 py-1.5 px-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => setExpandedSpellSlug(expanded ? null : sp.slug)}
+                                          className="min-w-0 flex-1 flex items-center gap-1.5 text-left cursor-pointer hover:text-[var(--accent-bronze)] transition-colors"
+                                          aria-expanded={expanded}
+                                        >
+                                          <Icon
+                                            name="chevron-right"
+                                            className={`w-3.5 h-3.5 shrink-0 text-[var(--fg-muted)] transition-transform ${
+                                              expanded ? 'rotate-90 text-[var(--accent-bronze)]' : ''
+                                            }`}
+                                          />
+                                          <span className="font-semibold text-[var(--fg-primary)] truncate">{sp.nameRu}</span>
+                                          {sp.concentration && (
+                                            <span
+                                              title="Концентрация"
+                                              className="text-[10px] px-1 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--fg-muted)] font-bold shrink-0"
+                                            >
+                                              К
+                                            </span>
+                                          )}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={!canPickMore}
+                                          aria-label={picked ? `Убрать заговор ${sp.nameRu}` : `Выбрать заговор ${sp.nameRu}`}
+                                          onClick={() =>
+                                            setAddedCantrips((prev) =>
+                                              picked
+                                                ? prev.filter((x) => x !== sp.slug)
+                                                : prev.length < newCantripsQuota
+                                                  ? [...prev, sp.slug]
+                                                  : prev
+                                            )
+                                          }
+                                          className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                                            picked
+                                              ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)] cursor-pointer'
+                                              : canPickMore
+                                                ? 'bg-[var(--bg-surface)] text-[var(--fg-primary)] border-[var(--border-strong)] hover:border-[var(--accent-bronze)] cursor-pointer'
+                                                : 'bg-[var(--bg-surface)] text-[var(--fg-muted)] border-[var(--border-subtle)] opacity-35 cursor-not-allowed'
+                                          }`}
+                                        >
+                                          <Icon name={picked ? 'check' : 'plus'} className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                      {expanded && renderSpellDetails(sp)}
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {newSpellsQuota > 0 && (() => {
+                        const filteredSpells = spells
+                          .map((sp) => ({
+                            sp,
+                            avail: getSpellConditionalAvailability(
+                              sp.slug,
+                              sp.classes,
+                              targetCls,
+                              activeSubObj,
+                              nextClassLevel,
+                              nextSpellLim.spellListClass
                             )
-                            .map(({ sp, avail }) => {
-                              const picked = addedSpells.includes(sp.slug);
-                              return (
-                                <button
-                                  key={sp.slug}
-                                  type="button"
-                                  onClick={() =>
-                                    setAddedSpells((prev) =>
-                                      picked
-                                        ? prev.filter((x) => x !== sp.slug)
-                                        : prev.length < newSpellsQuota
-                                          ? [...prev, sp.slug]
-                                          : prev
-                                    )
-                                  }
-                                  className="w-full py-1.5 px-1.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[var(--bg-elevated)] rounded"
-                                >
-                                  <span className="min-w-0 flex flex-wrap items-center gap-1.5">
-                                    <strong className="text-[10px] px-1 py-0.2 rounded bg-[var(--bg-elevated)] tabular">
-                                      {sp.level} кр.
-                                    </strong>
-                                    <span className="font-semibold text-[var(--fg-primary)] truncate">{sp.nameRu}</span>
-                                    {avail.conditionBadgeRu && (
-                                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--status-arcane-soft)] text-[var(--status-arcane)] font-medium">
-                                        {avail.conditionBadgeRu}
-                                      </span>
-                                    )}
-                                  </span>
-                                  <span className="font-bold shrink-0">{picked ? '✓' : '+'}</span>
-                                </button>
-                              );
-                            })}
-                        </div>
-                      )}
+                          }))
+                          .filter(
+                            ({ sp, avail }) =>
+                              sp.level >= 1 &&
+                              sp.level <= nextSpellLim.maxSpellLevel &&
+                              (luCircleFilter === 'all' || sp.level === luCircleFilter) &&
+                              avail.allowed &&
+                              !hero.knownOrPreparedSpells.includes(sp.slug) &&
+                              (!luSpellSearch || sp.nameRu.toLowerCase().includes(luSpellSearch.toLowerCase()))
+                          );
+                        return (
+                          <div
+                            className={`rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] overflow-hidden ${
+                              newCantripsQuota === 0 ? 'md:col-span-2' : ''
+                            }`}
+                          >
+                            {newCantripsQuota > 0 && (
+                              <div className="px-2.5 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 text-[10px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                                Заклинания (1–{nextSpellLim.maxSpellLevel} кр.)
+                              </div>
+                            )}
+                            <div className="max-h-72 overflow-y-auto divide-y divide-[var(--border-subtle)] p-1.5">
+                              {filteredSpells.length === 0 ? (
+                                <div className="py-4 text-center text-[var(--fg-muted)]">Заклинания не найдены</div>
+                              ) : (
+                                filteredSpells.map(({ sp, avail }) => {
+                                  const picked = addedSpells.includes(sp.slug);
+                                  const expanded = expandedSpellSlug === sp.slug;
+                                  const canPickMore = picked || addedSpells.length < newSpellsQuota;
+                                  return (
+                                    <div key={sp.slug} className={picked ? 'bg-[var(--status-arcane-soft)]/30 rounded-lg' : ''}>
+                                      <div className="flex items-center justify-between gap-2 py-1.5 px-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => setExpandedSpellSlug(expanded ? null : sp.slug)}
+                                          className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5 text-left cursor-pointer hover:text-[var(--accent-bronze)] transition-colors"
+                                          aria-expanded={expanded}
+                                        >
+                                          <Icon
+                                            name="chevron-right"
+                                            className={`w-3.5 h-3.5 shrink-0 text-[var(--fg-muted)] transition-transform ${
+                                              expanded ? 'rotate-90 text-[var(--accent-bronze)]' : ''
+                                            }`}
+                                          />
+                                          <strong className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--fg-secondary)] tabular shrink-0">
+                                            {sp.level} кр.
+                                          </strong>
+                                          <span className="font-semibold text-[var(--fg-primary)] truncate">{sp.nameRu}</span>
+                                          {sp.concentration && (
+                                            <span
+                                              title="Концентрация"
+                                              className="text-[10px] px-1 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--fg-muted)] font-bold shrink-0"
+                                            >
+                                              К
+                                            </span>
+                                          )}
+                                          {sp.ritual && (
+                                            <span
+                                              title="Ритуал"
+                                              className="text-[10px] px-1 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--fg-muted)] font-bold shrink-0"
+                                            >
+                                              Р
+                                            </span>
+                                          )}
+                                          {avail.conditionBadgeRu && (
+                                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--status-arcane-soft)] text-[var(--status-arcane)] font-medium">
+                                              {avail.conditionBadgeRu}
+                                            </span>
+                                          )}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={!canPickMore}
+                                          aria-label={picked ? `Убрать заклинание ${sp.nameRu}` : `Выбрать заклинание ${sp.nameRu}`}
+                                          onClick={() =>
+                                            setAddedSpells((prev) =>
+                                              picked
+                                                ? prev.filter((x) => x !== sp.slug)
+                                                : prev.length < newSpellsQuota
+                                                  ? [...prev, sp.slug]
+                                                  : prev
+                                            )
+                                          }
+                                          className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                                            picked
+                                              ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)] cursor-pointer'
+                                              : canPickMore
+                                                ? 'bg-[var(--bg-surface)] text-[var(--fg-primary)] border-[var(--border-strong)] hover:border-[var(--accent-bronze)] cursor-pointer'
+                                                : 'bg-[var(--bg-surface)] text-[var(--fg-muted)] border-[var(--border-subtle)] opacity-35 cursor-not-allowed'
+                                          }`}
+                                        >
+                                          <Icon name={picked ? 'check' : 'plus'} className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                      {expanded && renderSpellDetails(sp)}
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </>
                 )}
 
                 {canReplaceKnownSpell && (
-                  <div className="pt-2 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
-                    <select
-                      value={replaceFromSlug}
-                      onChange={(e) => setReplaceFromSlug(e.target.value)}
-                      className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)]"
-                    >
-                      <option value="">Заменить старое заклинание (опционально)...</option>
-                      {hero.knownOrPreparedSpells.map((slug) => {
-                        const sp = spells.find((x) => x.slug === slug);
-                        return (
-                          <option key={slug} value={slug}>
-                            Забыть: {sp?.nameRu || slug} ({sp?.level || 1} кр.)
-                          </option>
-                        );
-                      })}
-                    </select>
-                    {replaceFromSlug && (
+                  <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
                       <select
-                        value={replaceToSlug}
-                        onChange={(e) => setReplaceToSlug(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] font-semibold"
+                        value={replaceFromSlug}
+                        onChange={(e) => {
+                          setReplaceFromSlug(e.target.value);
+                          if (!e.target.value) setReplaceToSlug('');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--fg-primary)]"
                       >
-                        <option value="">Выберите новое взамен...</option>
-                        {spells
-                          .filter(
-                            (sp) =>
-                              sp.level >= 1 &&
-                              sp.level <= nextSpellLim.maxSpellLevel &&
-                              sp.classes.includes(nextSpellLim.spellListClass) &&
-                              !hero.knownOrPreparedSpells.includes(sp.slug) &&
-                              !addedSpells.includes(sp.slug)
-                          )
-                          .map((sp) => (
-                            <option key={sp.slug} value={sp.slug}>
-                              Взять: {sp.nameRu} ({sp.level} кр.)
+                        <option value="">Заменить старое заклинание (опционально)...</option>
+                        {hero.knownOrPreparedSpells.map((slug) => {
+                          const sp = spells.find((x) => x.slug === slug);
+                          return (
+                            <option key={slug} value={slug}>
+                              Забыть: {sp?.nameRu || slug} ({sp?.level || 1} кр.)
                             </option>
-                          ))}
+                          );
+                        })}
                       </select>
+                      {replaceFromSlug && (
+                        <select
+                          value={replaceToSlug}
+                          onChange={(e) => setReplaceToSlug(e.target.value)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[var(--fg-primary)] font-semibold"
+                        >
+                          <option value="">Выберите новое взамен...</option>
+                          {spells
+                            .filter(
+                              (sp) =>
+                                sp.level >= 1 &&
+                                sp.level <= nextSpellLim.maxSpellLevel &&
+                                sp.classes.includes(nextSpellLim.spellListClass) &&
+                                !hero.knownOrPreparedSpells.includes(sp.slug) &&
+                                !addedSpells.includes(sp.slug)
+                            )
+                            .map((sp) => (
+                              <option key={sp.slug} value={sp.slug}>
+                                Взять: {sp.nameRu} ({sp.level} кр.)
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                    </div>
+                    {replaceToSpellObj && (
+                      <div className="rounded-lg border border-[var(--border-subtle)] overflow-hidden">
+                        <div className="px-2.5 py-1.5 bg-[var(--bg-elevated)] font-bold text-[var(--fg-primary)]">
+                          {replaceToSpellObj.nameRu} ({replaceToSpellObj.level} кр.)
+                        </div>
+                        {renderSpellDetails(replaceToSpellObj)}
+                      </div>
                     )}
                   </div>
                 )}
@@ -1046,31 +1268,80 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
 
             {/* 6.5 AUTO-GRANTED SUBCLASS SPELLS NOTICE */}
             {newlyGrantedSubclassSpells.length > 0 && (
-              <div className="p-3 rounded-xl bg-[var(--status-arcane-soft)]/50 border border-[var(--status-arcane)]/30 text-xs">
-                <span className="font-bold text-[var(--status-arcane)]">
-                  Заклинания архетипа ({activeSubObj?.nameRu}, всегда подготовлены):{' '}
-                </span>
-                <span className="font-semibold text-[var(--fg-primary)]">
-                  {newlyGrantedSubclassSpells.join(', ')}
-                </span>
+              <div className="p-3 rounded-xl bg-[var(--status-arcane-soft)]/50 border border-[var(--status-arcane)]/30 text-xs space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Icon name="spark" className="w-3.5 h-3.5 text-[var(--status-arcane)] shrink-0" />
+                  <span className="font-bold text-[var(--status-arcane)]">
+                    Заклинания архетипа ({activeSubObj?.nameRu}, всегда подготовлены):
+                  </span>
+                  {newlyGrantedSubclassSpells.map((item) => {
+                    const isOpen = expandedSpellSlug === `sub:${item.slug}`;
+                    return (
+                      <button
+                        key={item.slug}
+                        type="button"
+                        onClick={() => item.spell && setExpandedSpellSlug(isOpen ? null : `sub:${item.slug}`)}
+                        className={`px-2 py-0.5 rounded-md border font-semibold transition-colors ${
+                          item.spell ? 'cursor-pointer' : 'cursor-default'
+                        } ${
+                          isOpen
+                            ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)] border-[var(--accent-bronze)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--fg-primary)] border-[var(--border-subtle)] hover:border-[var(--status-arcane)]'
+                        }`}
+                      >
+                        {item.nameRu}
+                      </button>
+                    );
+                  })}
+                </div>
+                {newlyGrantedSubclassSpells.map((item) =>
+                  expandedSpellSlug === `sub:${item.slug}` && item.spell ? (
+                    <div key={item.slug} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+                      {renderSpellDetails(item.spell)}
+                    </div>
+                  ) : null
+                )}
               </div>
             )}
 
             {/* 7. PASSIVE UNLOCKED FEATURES PREVIEW */}
             {unlockedFeatures.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="font-bold text-xs uppercase tracking-wider text-[var(--fg-muted)]">
-                  Новые умения на этом уровне ({unlockedFeatures.length})
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-1.5 font-bold text-xs uppercase tracking-wider text-[var(--fg-muted)]">
+                  <Icon name="book" className="w-3.5 h-3.5 text-[var(--accent-bronze)] shrink-0" />
+                  <span>Новые умения на этом уровне ({unlockedFeatures.length})</span>
                 </div>
-                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                  {unlockedFeatures.map((f, idx) => (
-                    <div key={idx} className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-                      <div className="font-bold text-[var(--fg-primary)]">
-                        {f.nameRu} <span className="font-normal text-[var(--fg-muted)]">({f.source})</span>
-                      </div>
-                      <p className="text-[var(--fg-secondary)] mt-0.5 leading-relaxed line-clamp-2">{f.body}</p>
-                    </div>
-                  ))}
+                <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                  {unlockedFeatures.map((f, idx) => {
+                    const isExpanded = expandedFeatureIdx === idx;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setExpandedFeatureIdx(isExpanded ? null : idx)}
+                        className="w-full text-left p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-bold text-[var(--fg-primary)]">
+                            {f.nameRu} <span className="font-normal text-[var(--fg-muted)]">({f.source})</span>
+                          </div>
+                          <Icon
+                            name="chevron-right"
+                            className={`w-3.5 h-3.5 shrink-0 text-[var(--fg-muted)] transition-transform ${
+                              isExpanded ? 'rotate-90 text-[var(--accent-bronze)]' : ''
+                            }`}
+                          />
+                        </div>
+                        <p
+                          className={`text-[var(--fg-secondary)] mt-1 leading-relaxed whitespace-pre-line ${
+                            isExpanded ? '' : 'line-clamp-2'
+                          }`}
+                        >
+                          {f.body}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
