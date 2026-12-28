@@ -260,33 +260,11 @@ export function stripHeavyFieldsForSync(sheet: CharacterSheet): CharacterSheet {
   return copy as unknown as CharacterSheet;
 }
 
-export async function compressPortraitForSync(dataUrl: string): Promise<string | null> {
-  if (!dataUrl || !dataUrl.startsWith('data:image/')) return null;
-  if (dataUrl.length <= 160_000) return dataUrl;
-  if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const maxSide = 280;
-        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
-        const w = Math.max(1, Math.round((img.width || maxSide) * scale));
-        const h = Math.max(1, Math.round((img.height || maxSide) * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0, w, h);
-        const compressed = canvas.toDataURL('image/jpeg', 0.82);
-        resolve(compressed.length <= 220_000 ? compressed : null);
-      } catch {
-        resolve(null);
-      }
-    };
-    img.onerror = () => resolve(null);
-    img.src = dataUrl;
-  });
+const MAX_PORTRAIT_CHARS = 1_500_000;
+
+export function sanitizePortraitForSync(dataUrl: string | null | undefined): string | null {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return null;
+  return dataUrl.length <= MAX_PORTRAIT_CHARS ? dataUrl : null;
 }
 
 function stableJson(val: unknown): string {
@@ -486,9 +464,10 @@ export class FirebaseRoomClient {
         fieldTs
       };
       this.lastPushedSheets.set(hero.id, clean);
-      if (typeof hero.portraitDataUrl === 'string' && hero.portraitDataUrl.startsWith('data:image/') && hero.portraitDataUrl.length <= 220_000) {
-        portraitsMap[hero.id] = hero.portraitDataUrl;
-        this.lastPushedPortraits.set(hero.id, hero.portraitDataUrl);
+      const readyPortrait = sanitizePortraitForSync(hero.portraitDataUrl);
+      if (readyPortrait) {
+        portraitsMap[hero.id] = readyPortrait;
+        this.lastPushedPortraits.set(hero.id, readyPortrait);
       }
     }
 
@@ -988,9 +967,12 @@ export class FirebaseRoomClient {
     const roomHeroes = this.roomCache.heroes || {};
     const roomPortraits = this.roomCache.portraits || {};
     for (const hero of localHeroes) {
-      if (!roomHeroes[hero.id] || roomPortraits[hero.id] || !hero.portraitDataUrl) continue;
-      const ready = await compressPortraitForSync(hero.portraitDataUrl);
+      if (!roomHeroes[hero.id]) continue;
+      const ready = sanitizePortraitForSync(hero.portraitDataUrl);
       if (!ready || this.closed) continue;
+      const existing = roomPortraits[hero.id];
+      // Upload if missing OR if local original is higher-res than a previously compressed copy
+      if (existing && existing.length >= ready.length) continue;
       this.lastPushedPortraits.set(hero.id, ready);
       if (!this.roomCache.portraits) this.roomCache.portraits = {};
       this.roomCache.portraits[hero.id] = ready;
@@ -1008,9 +990,8 @@ export class FirebaseRoomClient {
     const prev = this.lastPushedSheets.get(sheet.id);
     const now = Date.now();
 
-    // Sync portrait separately ONLY when it changes (auto-compressing large images)
-    const rawPortrait = typeof sheet.portraitDataUrl === 'string' ? sheet.portraitDataUrl : '';
-    const nextPortrait = rawPortrait ? (await compressPortraitForSync(rawPortrait)) || '' : '';
+    // Sync original full-quality portrait separately ONLY when it changes
+    const nextPortrait = sanitizePortraitForSync(sheet.portraitDataUrl) || '';
     const prevPortrait = this.lastPushedPortraits.get(sheet.id) || '';
     if (nextPortrait !== prevPortrait) {
       if (nextPortrait) {
