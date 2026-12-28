@@ -158,6 +158,7 @@ const applyThemeToDocument = (t: AppTheme) => {
 
 let activeRoomClient: FirebaseRoomClient | null = null;
 const localFieldTimestamps = new Map<string, Record<string, number>>();
+const pendingRemotePortraits = new Map<string, string>();
 let dmPushTimer: number | null = null;
 let pendingDmPatch: Omit<DmSyncPayload, 'updatedAt' | 'updatedBy'> = {};
 
@@ -633,15 +634,37 @@ export const useAppStore = create<AppState>((set, get) => ({
         const local = get().characters.find((c) => c.id === record.sheet.id);
         const tsMap = localFieldTimestamps.get(record.sheet.id) || {};
         const { merged, nextFieldTs, changed } = mergeRemoteHero(local, tsMap, record);
-        if (!changed) return;
-        localFieldTimestamps.set(merged.id, nextFieldTs);
-        await putStoredChar(merged);
+        const pendingPortrait = pendingRemotePortraits.get(record.sheet.id);
+        let finalSheet = merged;
+        let finalChanged = changed;
+        if (pendingPortrait && finalSheet && finalSheet.portraitDataUrl !== pendingPortrait) {
+          finalSheet = { ...finalSheet, portraitDataUrl: pendingPortrait };
+          finalChanged = true;
+        }
+        if (!finalChanged) return;
+        localFieldTimestamps.set(finalSheet.id, nextFieldTs);
+        await putStoredChar(finalSheet);
         notifyTabsSync();
         const chars = await readStoredChars();
         set((s) => ({
           characters: chars,
-          activeCharacterId: s.activeCharacterId || merged.id
+          activeCharacterId: s.activeCharacterId || finalSheet.id
         }));
+      },
+      onRemotePortrait: async (heroId: string, portraitDataUrl: string | null) => {
+        if (portraitDataUrl) {
+          pendingRemotePortraits.set(heroId, portraitDataUrl);
+        } else {
+          pendingRemotePortraits.delete(heroId);
+        }
+        const local = get().characters.find((c) => c.id === heroId);
+        if (!local) return;
+        if ((local.portraitDataUrl || null) === (portraitDataUrl || null)) return;
+        const updated = { ...local, portraitDataUrl };
+        await putStoredChar(updated);
+        notifyTabsSync();
+        const chars = await readStoredChars();
+        set({ characters: chars });
       },
       onRemoteLog: (entry: RemoteLogEntry) => {
         set((s) => ({
@@ -717,15 +740,37 @@ export const useAppStore = create<AppState>((set, get) => ({
         const local = get().characters.find((c) => c.id === record.sheet.id);
         const tsMap = localFieldTimestamps.get(record.sheet.id) || {};
         const { merged, nextFieldTs, changed } = mergeRemoteHero(local, tsMap, record);
-        if (!changed) return;
-        localFieldTimestamps.set(merged.id, nextFieldTs);
-        await putStoredChar(merged);
+        const pendingPortrait = pendingRemotePortraits.get(record.sheet.id);
+        let finalSheet = merged;
+        let finalChanged = changed;
+        if (pendingPortrait && finalSheet && finalSheet.portraitDataUrl !== pendingPortrait) {
+          finalSheet = { ...finalSheet, portraitDataUrl: pendingPortrait };
+          finalChanged = true;
+        }
+        if (!finalChanged) return;
+        localFieldTimestamps.set(finalSheet.id, nextFieldTs);
+        await putStoredChar(finalSheet);
         notifyTabsSync();
         const chars = await readStoredChars();
         set((s) => ({
           characters: chars,
-          activeCharacterId: s.activeCharacterId || merged.id
+          activeCharacterId: s.activeCharacterId || finalSheet.id
         }));
+      },
+      onRemotePortrait: async (heroId: string, portraitDataUrl: string | null) => {
+        if (portraitDataUrl) {
+          pendingRemotePortraits.set(heroId, portraitDataUrl);
+        } else {
+          pendingRemotePortraits.delete(heroId);
+        }
+        const local = get().characters.find((c) => c.id === heroId);
+        if (!local) return;
+        if ((local.portraitDataUrl || null) === (portraitDataUrl || null)) return;
+        const updated = { ...local, portraitDataUrl };
+        await putStoredChar(updated);
+        notifyTabsSync();
+        const chars = await readStoredChars();
+        set({ characters: chars });
       },
       onRemoteLog: (entry: RemoteLogEntry) => {
         set((s) => ({

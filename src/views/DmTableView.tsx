@@ -88,6 +88,31 @@ export const DmTableView: React.FC = () => {
 
   // Synchronized view across all party cards simultaneously
   const [partyViewMode, setPartyViewMode] = useState<DmPartyViewMode>('overview');
+  const [gridColsPref, setGridColsPref] = useState<'auto' | 2 | 3 | 4>(() => {
+    try {
+      const saved = localStorage.getItem('grimoire-dm-cols-v1');
+      if (saved === '2' || saved === '3' || saved === '4') return Number(saved) as 2 | 3 | 4;
+    } catch {
+      // ignore
+    }
+    return 'auto';
+  });
+  const handleSetGridCols = (next: 'auto' | 2 | 3 | 4) => {
+    setGridColsPref(next);
+    try {
+      localStorage.setItem('grimoire-dm-cols-v1', String(next));
+    } catch {
+      // ignore
+    }
+  };
+  const partyGridClass =
+    gridColsPref === 2
+      ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'
+      : gridColsPref === 3
+        ? 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5'
+        : gridColsPref === 4
+          ? 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5'
+          : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5';
 
   // On-demand modals for DM Screen & Session (Time / Torch / Scratchpad / Log)
   const [screenModalOpen, setScreenModalOpen] = useState<boolean>(false);
@@ -1153,6 +1178,31 @@ export const DmTableView: React.FC = () => {
                 {label}
               </button>
             ))}
+
+            <div
+              role="group"
+              aria-label="Колонок в ряду"
+              title="Количество карточек героев в ряду"
+              className="hidden md:inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 ml-1"
+            >
+              {(['auto', 2, 3, 4] as const).map((colOpt) => {
+                const active = gridColsPref === colOpt;
+                return (
+                  <button
+                    key={String(colOpt)}
+                    type="button"
+                    onClick={() => handleSetGridCols(colOpt)}
+                    className={`px-1.5 py-0.5 rounded text-[11px] font-semibold tabular cursor-pointer ${
+                      active
+                        ? 'bg-[var(--accent-bronze)] text-[var(--accent-ink)]'
+                        : 'text-[var(--fg-muted)] hover:text-[var(--fg-primary)]'
+                    }`}
+                  >
+                    {colOpt === 'auto' ? 'Авто' : colOpt}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Right: 4 Clean On-Demand Tool Toggles (including collapsible Combat Tracker) */}
@@ -1579,7 +1629,7 @@ export const DmTableView: React.FC = () => {
             </div>
           </section>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5">
+          <div className={partyGridClass}>
             {seatedCharacters.map((hero) => (
               <DmPartyCard
                 key={hero.id}

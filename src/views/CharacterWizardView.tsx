@@ -258,14 +258,14 @@ export const CharacterWizardView: React.FC = () => {
     setExpandedTraits((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  if (!compendium) return null;
-
   const safeStep = Math.max(0, Math.min(wizardStep, WIZARD_STEPS.length - 1));
 
-  // Always start every wizard step at the top of the page (fixes mobile landing mid-page on Step 3+)
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [safeStep]);
+
+  if (!compendium) return null;
+
   const currentStepId = WIZARD_STEPS[safeStep].id;
 
   const pickedRace = wizardDraft.raceSlug

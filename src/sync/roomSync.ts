@@ -49,6 +49,7 @@ export interface RoomSnapshot {
   };
   members?: Record<string, RoomMember>;
   heroes?: Record<string, RemoteHeroRecord>;
+  portraits?: Record<string, string>;
   logs?: Record<string, RemoteLogEntry>;
 }
 
@@ -359,6 +360,7 @@ function normalizeImportedArrays(raw: CharacterSheet): CharacterSheet {
 export interface RoomSyncCallbacks {
   onStatusChange: (status: RoomStatus, error?: string | null) => void;
   onRemoteHero: (record: RemoteHeroRecord) => void;
+  onRemotePortrait?: (heroId: string, portraitDataUrl: string | null) => void;
   onRemoteHeroIds: (heroIds: string[]) => void;
   onRemoteLog: (entry: RemoteLogEntry) => void;
   onMembersChange?: (members: RoomMember[]) => void;
@@ -384,6 +386,7 @@ export class FirebaseRoomClient {
   private currentMember: { name: string; role: RoomRole; heroName?: string | null } | null = null;
   private roomCache: RoomSnapshot = {};
   private lastPushedSheets = new Map<string, CharacterSheet>();
+  private lastPushedPortraits = new Map<string, string>();
   private seenLogIds = new Set<string>();
 
   private readonly onVisibilityChange = () => {
@@ -440,6 +443,7 @@ export class FirebaseRoomClient {
   ): Promise<void> {
     const now = Date.now();
     const heroesMap: Record<string, RemoteHeroRecord> = {};
+    const portraitsMap: Record<string, string> = {};
     for (const hero of initialHeroes) {
       const clean = stripHeavyFieldsForSync(hero);
       const fieldTs: Record<string, number> = {};
@@ -453,6 +457,10 @@ export class FirebaseRoomClient {
         fieldTs
       };
       this.lastPushedSheets.set(hero.id, clean);
+      if (typeof hero.portraitDataUrl === 'string' && hero.portraitDataUrl.startsWith('data:image/') && hero.portraitDataUrl.length <= 220_000) {
+        portraitsMap[hero.id] = hero.portraitDataUrl;
+        this.lastPushedPortraits.set(hero.id, hero.portraitDataUrl);
+      }
     }
 
     const payload: RoomSnapshot = {
@@ -463,7 +471,8 @@ export class FirebaseRoomClient {
         updatedAt: now,
         dmPinHash
       },
-      heroes: heroesMap
+      heroes: heroesMap,
+      ...(Object.keys(portraitsMap).length > 0 ? { portraits: portraitsMap } : {})
     };
 
     const res = await fetch(this.roomUrl(), {
@@ -800,6 +809,28 @@ export class FirebaseRoomClient {
       return;
     }
 
+    if (segments[0] === 'portraits') {
+      const heroId = segments[1];
+      if (!this.roomCache.portraits) this.roomCache.portraits = {};
+      if (!heroId) {
+        if (kind === 'put') {
+          this.roomCache.portraits = (data && typeof data === 'object' ? (data as Record<string, string>) : {}) || {};
+        } else if (data && typeof data === 'object') {
+          this.roomCache.portraits = { ...(this.roomCache.portraits || {}), ...(data as Record<string, string>) };
+        }
+        this.emitAllPortraits();
+      } else if (data === null) {
+        delete this.roomCache.portraits[heroId];
+        this.lastPushedPortraits.delete(heroId);
+        this.callbacks.onRemotePortrait?.(heroId, null);
+      } else if (typeof data === 'string') {
+        this.roomCache.portraits[heroId] = data;
+        this.lastPushedPortraits.set(heroId, data);
+        this.callbacks.onRemotePortrait?.(heroId, data);
+      }
+      return;
+    }
+
     if (segments[0] === 'logs' && data && typeof data === 'object') {
       if (segments.length === 2) {
         this.emitLogIfNew(data as RemoteLogEntry);
@@ -854,10 +885,21 @@ export class FirebaseRoomClient {
   private emitFullSnapshot(snap: RoomSnapshot): void {
     this.emitMembers();
     this.emitAllHeroes();
+    this.emitAllPortraits();
     if (snap.logs) {
       const sorted = Object.values(snap.logs).sort((a, b) => (a.ts || 0) - (b.ts || 0));
       for (const entry of sorted.slice(-15)) {
         this.emitLogIfNew(entry);
+      }
+    }
+  }
+
+  private emitAllPortraits(): void {
+    const portraits = this.roomCache.portraits || {};
+    for (const [heroId, dataUrl] of Object.entries(portraits)) {
+      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+        this.lastPushedPortraits.set(heroId, dataUrl);
+        this.callbacks.onRemotePortrait?.(heroId, dataUrl);
       }
     }
   }
@@ -900,6 +942,33 @@ export class FirebaseRoomClient {
     const clean = stripHeavyFieldsForSync(sheet);
     const prev = this.lastPushedSheets.get(sheet.id);
     const now = Date.now();
+
+    // Sync portrait separately ONLY when it changes (keeps HP/slot patches ultra-fast)
+    const nextPortrait =
+      typeof sheet.portraitDataUrl === 'string' &&
+      sheet.portraitDataUrl.startsWith('data:image/') &&
+      sheet.portraitDataUrl.length <= 220_000
+        ? sheet.portraitDataUrl
+        : '';
+    const prevPortrait = this.lastPushedPortraits.get(sheet.id) || '';
+    if (nextPortrait !== prevPortrait) {
+      if (nextPortrait) {
+        this.lastPushedPortraits.set(sheet.id, nextPortrait);
+        if (!this.roomCache.portraits) this.roomCache.portraits = {};
+        this.roomCache.portraits[sheet.id] = nextPortrait;
+        fetch(this.roomUrl(`portraits/${encodeURIComponent(sheet.id)}`), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(nextPortrait)
+        }).catch(() => {});
+      } else if (prevPortrait) {
+        this.lastPushedPortraits.delete(sheet.id);
+        if (this.roomCache.portraits) delete this.roomCache.portraits[sheet.id];
+        fetch(this.roomUrl(`portraits/${encodeURIComponent(sheet.id)}`), {
+          method: 'DELETE'
+        }).catch(() => {});
+      }
+    }
 
     if (!prev || !this.roomCache.heroes?.[sheet.id]) {
       const fieldTs: Record<string, number> = {};

@@ -132,7 +132,7 @@ export const DmEncounterModal: React.FC<DmEncounterModalProps> = ({
             </button>
           </div>
           {encounters.length === 0 ? (
-            <p className="text-[var(--fg-muted)]">Пока нет сохранённых сцен — нажми «Новая сцена», чтобы собрать бой заранее.</p>
+            <p className="text-[var(--fg-muted)]">Пока нет сохранённых сцен — нажми «Подготовить сцену», чтобы собрать бой заранее.</p>
           ) : (
             <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] max-h-60 overflow-y-auto">
               {encounters.map((enc) => {
